@@ -64,9 +64,11 @@ Only formatting waits until failure. Reference values retain Go's usual
 sharing semantics, so a recorded slice can show later changes to its elements.
 
 Each function invocation reuses a local recorder for synchronous assertions.
-`Start` clears the previous values and comparisons. A `go` or `defer`
-statement gets its own recorder on every execution, since its report may
-run after the next assertion.
+`OK` and `Require` release recorded values as soon as the assertion
+finishes, after reporting any failure. Waiting for the next assertion
+would keep objects alive across a [garbage collection](../cmd/gopwt/testdata/sample/lifetime_test.go).
+A `go` or `defer` statement gets its own recorder on every execution,
+since its report may run after the next assertion.
 
 ## Where a value can be recorded
 

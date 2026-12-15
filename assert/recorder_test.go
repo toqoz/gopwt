@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+func TestRecorderReleasesCaptures(t *testing.T) {
+	for _, check := range []struct {
+		name string
+		call func(*Recorder, *testing.T, bool, ...string)
+	}{
+		{"OK", (*Recorder).OK},
+		{"Require", (*Recorder).Require},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			var r Recorder
+			r.Start("ready && a == b", "").Compare(9, "a", 14, "b", 11)
+			Capture(&r, 9, new(int))
+			check.call(&r, t, true)
+			if r.values != nil || r.branches != nil {
+				t.Fatal("recorder kept data after a completed assertion")
+			}
+		})
+	}
+}
+
 func TestRecorder(t *testing.T) {
 	const source = "assert.OK(t, 値+1 == want)"
 	for _, v := range []string{"a", "b", "c"} {

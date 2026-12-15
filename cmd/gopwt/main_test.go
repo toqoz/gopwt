@@ -45,6 +45,9 @@ func TestToolExec(t *testing.T) {
 		}
 	}
 	plain()
+	const lifetime = "-run=^TestRecorderLifetime$"
+	run("go", 0, lifetime)
+	run("go", 0, tool, lifetime)
 	out := run("go", 1, tool)
 	testCommonReports(t, out)
 	for _, s := range []string{

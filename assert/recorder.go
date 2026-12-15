@@ -79,6 +79,12 @@ func (r *Recorder) record(offset int, value any) {
 	r.values = append(r.values, posValuePair{pos: offset, value: value})
 }
 
+// A synchronous recorder is reused across assertions. Waiting until the
+// next Start would keep the previous operands reachable across a GC.
+func (r *Recorder) release() {
+	r.values, r.branches = nil, nil
+}
+
 // OK reports a failed instrumented assertion.
 func (r *Recorder) OK(t *testing.T, ok bool, messages ...string) {
 	if !ok {
@@ -89,15 +95,18 @@ func (r *Recorder) OK(t *testing.T, ok bool, messages ...string) {
 		}
 		t.Error(header + "\n" + r.report(messages))
 	}
+	r.release()
 }
 
 // Require preserves assert.Require's error followed by Skip.
 func (r *Recorder) Require(t *testing.T, ok bool, messages ...string) {
-	if !ok {
-		t.Helper()
-		r.OK(t, ok, messages...)
-		t.Skip("skip by gopwt/assert.Require")
+	if ok {
+		r.release()
+		return
 	}
+	t.Helper()
+	r.OK(t, false, messages...)
+	t.Skip("skip by gopwt/assert.Require")
 }
 
 func (r *Recorder) report(messages []string) string {
