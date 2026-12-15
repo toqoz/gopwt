@@ -3,8 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-go build -o "$tmp/gopwt" ./cmd/gopwt
-if go test -count=1 -toolexec="$tmp/gopwt" ./_example > "$tmp/output"; then
+if go tool gopwt test -count=1 ./_example > "$tmp/output"; then
     echo 'expected the example tests to fail' >&2
     exit 1
 fi
@@ -52,11 +51,11 @@ example() {
     cat <<'EOF'
 ```
 
-Run the test with the wrapper. The example fails on purpose.
+Run the test with the tool registered in `go.mod`. The example fails on purpose.
 
 ```sh
 go mod tidy
-go test -toolexec="$(go tool -n gopwt)" ./...
+go tool gopwt test ./...
 ```
 
 ```text

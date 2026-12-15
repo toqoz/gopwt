@@ -1,20 +1,28 @@
 
 ## Running tests
 
-`go tool -n gopwt` prints the path to the wrapper built for your module.
-Resolve it once per test command to use the version in `go.mod` without
-installing a binary on your `PATH`.
+`go tool gopwt test` runs `go test` with the module's own gopwt binary as
+the compiler wrapper. It forwards your test arguments and returns the exit
+status of `go test`. No global installation is needed.
 
 ```sh
-go test -toolexec="$(go tool -n gopwt)" -race -cover -run TestSum ./...
+go tool gopwt test ./...
+go tool gopwt test -race -cover -run TestSum ./...
 ```
 
-For a shorter command, install the wrapper from your module and put the
-binary on your `PATH`. Reinstall it when you update gopwt or change Go
-toolchains.
+You can also pass the wrapper directly to `go test`. To use the binary
+selected by `go.mod` in a shell, run the following command.
+
+```sh
+go test -toolexec="$(go tool -n gopwt)" ./...
+```
+
+If you prefer an installed binary on your `PATH`, install it from your
+module. Reinstall it when you update gopwt or change Go toolchains.
 
 ```sh
 go install github.com/ToQoz/gopwt/cmd/gopwt
+gopwt test ./...
 go test -toolexec=gopwt ./...
 ```
 
@@ -49,8 +57,7 @@ when the compiler runs. Use `go test -a` to force a rebuild if needed.
 ## Developing
 
 ```sh
-go build -o ./gopwt ./cmd/gopwt
-go test -toolexec="$PWD/gopwt" ./...
+go tool gopwt test ./...
 make test-integration
 make gen-readme
 ```

@@ -1,7 +1,7 @@
 # Migrating from `gopwt.Empower`
 
 Keep your `assert.OK` and `assert.Require` calls, including their messages.
-Use `go test -toolexec` to enable power assertions. The wrapper requires
+Use `go tool gopwt test` to enable power assertions. The wrapper requires
 Go 1.25 or later and a Go module.
 
 ## Remove the old launcher
@@ -38,10 +38,11 @@ pseudo-version on the existing module path. Check `go.mod` for the
 For power assertions, run this from the module directory.
 
 ```sh
-go test -toolexec="$(go tool -n gopwt)" ./...
+go tool gopwt test ./...
 ```
 
 Keep your existing Go test flags, such as `-race`, `-cover` and `-run`.
+You can also [pass `-toolexec` directly to `go test`](../README.md#running-tests).
 
 | Old setting | What to change |
 | --- | --- |

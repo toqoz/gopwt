@@ -12,7 +12,7 @@ Use Go 1.25 or later. From your module, register the compiler wrapper in
 wrapper and assertion library to the same revision.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/cmd/gopwt@a846e80af46e
+go get -tool github.com/ToQoz/gopwt/cmd/gopwt@0d00c3e7a927
 ```
 
 Add this test to `main_test.go`, adjusting the package name if needed.

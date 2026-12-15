@@ -20,8 +20,7 @@ test-integration: test
 
 # run example
 example:
-	go build -o ./gopwt ./cmd/gopwt
-	go test -toolexec="$(CURDIR)/gopwt" ./_example
+	go tool gopwt test ./_example
 # generate
 gen-readme:
 	_misc/gen-readme.bash
