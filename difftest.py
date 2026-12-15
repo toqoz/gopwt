@@ -335,7 +335,7 @@ def main():
     group.add_argument("--seed", type=int, default=1)
     group.add_argument("--seeds", help="range of seeds, for example 1-20")
     ap.add_argument("--count", type=int, default=300, help="random assertions per run, after the fixed ones")
-    ap.add_argument("--assert-path", default="github.com/ToQoz/gopwt/v3/assert")
+    ap.add_argument("--assert-path", default="github.com/toqoz/gopwt/v3/assert")
     ap.add_argument("--keep", action="store_true", help="keep each generated package")
     ap.add_argument("--verbose", action="store_true", help="print every differing case")
     args = ap.parse_args(argv)

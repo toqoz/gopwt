@@ -11,7 +11,7 @@ Use Go 1.25 or later. From your module, register the compiler wrapper in
 `go.mod`. The wrapper and assertion library share the same module version.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
+go get -tool github.com/toqoz/gopwt/v3/cmd/gopwt
 ```
 
 Add this test to `main_test.go`, adjusting the package name if needed.
@@ -22,5 +22,5 @@ package example
 import (
 	"testing"
 
-	"github.com/ToQoz/gopwt/v3/assert"
+	"github.com/toqoz/gopwt/v3/assert"
 )

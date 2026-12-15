@@ -18,29 +18,27 @@ func TestMain(m *testing.M) {
 ```
 
 If `TestMain` also sets up fixtures or cleans up resources, keep it and
-remove only the call to `gopwt.Empower()`. Remove the root
-`github.com/ToQoz/gopwt` import.
+remove only the call to `gopwt.Empower()` and the old root package import.
 
 ## Update imports and dependencies
 
 Change the assertion import in your test files. Keep any import aliases.
+Use lowercase `toqoz` even if the old import used mixed case.
 
 ```diff
-- "github.com/ToQoz/gopwt/assert"
-+ "github.com/ToQoz/gopwt/v3/assert"
+- "github.com/toqoz/gopwt/assert"
++ "github.com/toqoz/gopwt/v3/assert"
 ```
 
-If you tried the pre-v3 wrapper, first remove its tool entry to avoid
-registering two commands called `gopwt`.
-
-```sh
-go mod edit -droptool=github.com/ToQoz/gopwt/cmd/gopwt
-```
+If you tried an earlier wrapper, check the `tool` entry in `go.mod`.
+If its path differs from `github.com/toqoz/gopwt/v3/cmd/gopwt`, remove
+the old entry first. For `go mod edit -droptool=...`, copy the exact
+path from `go.mod`, including capitalization.
 
 Register the v3 wrapper and update your module dependencies.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
+go get -tool github.com/toqoz/gopwt/v3/cmd/gopwt
 go mod tidy
 ```
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"weak"
 
-	"github.com/ToQoz/gopwt/v3/assert"
+	"github.com/toqoz/gopwt/v3/assert"
 )
 
 // Use a pointer-containing object outside the tiny allocator. The GC must

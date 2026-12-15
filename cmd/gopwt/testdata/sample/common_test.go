@@ -7,7 +7,7 @@ import (
 	seq "slices"
 	"testing"
 
-	a "github.com/ToQoz/gopwt/v3/assert"
+	a "github.com/toqoz/gopwt/v3/assert"
 )
 
 type pretend struct{}

@@ -1,10 +1,10 @@
-// https://github.com/ToQoz/gopwt/issues/40
+// https://github.com/toqoz/gopwt/issues/40
 package main
 
 import (
 	"testing"
 
-	. "github.com/ToQoz/gopwt/v3/assert"
+	. "github.com/toqoz/gopwt/v3/assert"
 )
 
 type myint int

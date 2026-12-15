@@ -1,7 +1,7 @@
 package sample_test
 
 import (
-	. "github.com/ToQoz/gopwt/v3/assert"
+	. "github.com/toqoz/gopwt/v3/assert"
 	"testing"
 )
 
