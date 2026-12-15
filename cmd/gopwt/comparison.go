@@ -1,0 +1,136 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"strings"
+)
+
+// Binding the test handle, both operands and all messages in one assignment
+// lets Go order the reads relative to calls. Only the comparison moves
+// past the messages. Never move a possible panic past a later effect.
+type binding uint8
+
+const (
+	inline binding = iota
+	bindCondition
+	bindOperands
+)
+
+func (p *planner) binding(call *ast.CallExpr, root *observation, header bool) binding {
+	if header {
+		return inline
+	}
+	if p.info.Types[call.Args[0]].IsNil() || call.Ellipsis.IsValid() && p.info.Types[call.Args[len(call.Args)-1]].IsNil() {
+		return inline
+	}
+	fallback := inline
+	if root.mode == pending {
+		fallback = bindCondition
+	}
+
+	x, ok := root.expr.(*ast.BinaryExpr)
+	if !ok || x.Op.Precedence() != token.EQL.Precedence() || len(root.children) != 2 {
+		return fallback
+	}
+	if !needsBinding(root.children[0]) && !needsBinding(root.children[1]) {
+		return fallback
+	}
+	if p.mayPanic(x) && len(call.Args) > 2 {
+		return fallback
+	}
+	for _, o := range root.children {
+		if o.mode == constantValue {
+			continue
+		}
+		// Keep untyped shifts and contextual booleans with their destination.
+		if o.mode == pending && p.needsContext(o.expr) {
+			o.typeArg = p.typeName(p.info.TypeOf(o.expr), o.expr.Pos())
+			if o.typeArg == "" {
+				return fallback
+			}
+		}
+		if o.mode == descend {
+			return fallback
+		}
+	}
+	return bindOperands
+}
+
+// Keep source locations for multiline arguments and restore the assertion's
+// original line for testing.T.Helper. The empty filename keeps the //line file.
+func (e *expression) line(pos token.Pos) string {
+	p := e.file.Position(pos)
+	return fmt.Sprintf("/*line :%d:%d*/", p.Line, max(1, p.Column))
+}
+
+func (e *expression) bind(call *ast.CallExpr, root *observation, kind binding, id, fn, prefix string) {
+	var declarations strings.Builder
+	var names, messages []string
+	multiline := e.file.Line(call.Pos()) != e.file.Line(call.End())
+	bind := func(arg ast.Expr, o *observation) string {
+		name := fmt.Sprintf("%s_%d", id, len(names))
+		if len(names) > 0 {
+			e.out.WriteByte(',')
+		}
+		names = append(names, name)
+		if multiline {
+			e.out.WriteString(e.line(arg.Pos()))
+		}
+		e.cursor = e.file.Offset(arg.Pos())
+		if o != nil {
+			if o.mode == pending && o.typeArg != "" {
+				fmt.Fprintf(&declarations, "var %s %s;", name, o.typeArg)
+			}
+			e.emit(o)
+		}
+		e.writeUntil(arg.End())
+		return name
+	}
+	t := bind(call.Args[0], nil)
+	operand := func(arg ast.Expr, o *observation) string {
+		if o.mode == constantValue {
+			e.emit(o)
+			return "(" + string(e.src[e.file.Offset(arg.Pos()):e.file.Offset(arg.End())]) + ")"
+		}
+		name := bind(arg, o)
+		if o.mode != pending {
+			return name
+		}
+		helper := "Capture"
+		if op, ok := o.expr.(*ast.UnaryExpr); ok && op.Op == token.AND {
+			helper = "CaptureAddress"
+		}
+		return fmt.Sprintf("%s%s(%s,%d,%s)", e.qualifier, helper, e.name, e.pos(arg), name)
+	}
+	var condition string
+	if kind == bindOperands {
+		x := root.expr.(*ast.BinaryExpr)
+		left := operand(x.X, root.children[0])
+		right := operand(x.Y, root.children[1])
+		condition = left + " " + x.Op.String() + " " + right
+	} else {
+		condition = bind(call.Args[1], root)
+	}
+	for _, msg := range call.Args[2:] {
+		messages = append(messages, bind(msg, nil))
+	}
+	rhs := e.out.String()
+	e.out.Reset()
+	fmt.Fprintf(&e.out, ";%s%s:=%s;", declarations.String(), strings.Join(names, ","), rhs)
+	if multiline {
+		e.out.WriteString(e.line(call.Pos()))
+	}
+	fmt.Fprintf(&e.out, "%s%s.%s(%s,%sCapture(%s,%d,%s)", prefix, id, fn, t, e.qualifier, e.name, e.pos(root.expr), condition)
+	for _, msg := range messages {
+		fmt.Fprintf(&e.out, ",%s", msg)
+	}
+	if call.Ellipsis.IsValid() {
+		e.out.WriteString("...")
+	}
+	e.out.WriteByte(')')
+	if multiline {
+		e.out.WriteString(e.line(call.End()))
+	}
+}

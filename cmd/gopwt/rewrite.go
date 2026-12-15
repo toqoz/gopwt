@@ -17,11 +17,13 @@ type edit struct {
 }
 
 // rewrite edits byte ranges in the original file. The AST is read-only.
-func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []byte {
+func (p *planner) rewrite(file *token.File, root *ast.File, src []byte) []byte {
+	info := p.info
 	name := "__gopwt"
 	for bytes.Contains(src, []byte(name)) || info.Scopes[root].Parent().Lookup(name+"Pkg") != nil {
 		name += "_"
 	}
+	h := &helpers{prefix: fmt.Sprintf("%sArgs%d_", name, file.Base()), seen: make(map[int]bool)}
 	var edits []edit
 	dot := false
 	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
@@ -58,6 +60,7 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 			dot = true
 		}
 
+		h.qualifier = qualifier
 		start, end := file.Offset(call.Pos()), file.Offset(call.End())
 		id := name
 		var out strings.Builder
@@ -71,25 +74,30 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 			// A go or defer statement needs fresh storage each time around a loop.
 			fmt.Fprintf(&out, "{var %s %sRecorder;", id, qualifier)
 		}
-		loc := ""
+		loc, prefix := "", ""
 		if delayed {
 			// Evaluate the receiver and arguments in the calling goroutine.
-			out.Write(src[file.Offset(n.Pos()):start])
+			prefix = string(src[file.Offset(n.Pos()):start])
 			loc = fmt.Sprintf("%s:%d", filepath.Base(file.Name()), file.Line(n.Pos()))
 		}
 		e := expression{
-			file: file, info: info, scope: info.Scopes[root], src: src,
+			file: file, info: info, helpers: h, src: src,
 			start: start, cursor: file.Offset(call.Fun.End()),
 			name: "&" + id, qualifier: qualifier,
 		}
-		e.findEffects(call.Args[1:])
+		o := p.plan(call.Args[1], p.lastEffect(call.Args[1:]...), false)
 		e.comparison(call.Args[1])
-		e.capture(call.Args[1])
+		if kind := p.binding(call, o, header); kind != inline {
+			e.bind(call, o, kind, id, fn.Name(), prefix)
+		} else {
+			out.WriteString(prefix)
+			fmt.Fprintf(&e.out, ".%s", fn.Name())
+			e.emit(o)
+			e.writeUntil(call.End())
+		}
 		fmt.Fprintf(&out, "%s.Start(%q,%q)", id, string(src[start:end]), loc)
 		out.Write(e.setup.Bytes())
-		fmt.Fprintf(&out, ".%s", fn.Name())
 		out.Write(e.out.Bytes())
-		out.Write(src[e.cursor:end])
 		if !header {
 			out.WriteByte('}')
 		}
@@ -131,6 +139,7 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 		cursor = edit.end
 	}
 	out.Write(src[cursor:])
+	out.WriteString(h.source.String())
 	return out.Bytes()
 }
 

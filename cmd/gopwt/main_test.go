@@ -47,6 +47,9 @@ func TestToolExec(t *testing.T) {
 	plain()
 	out := run("go", 1, tool)
 	for _, s := range []string{
+		"plan_test.go:102: [FAIL Assertion]", "plan_test.go:107: [FAIL Assertion]", "-80\n        +71",
+		"--- PASS: TestContextualBinding", "--- PASS: TestBinding", "--- PASS: TestTrace", "+++ [int] got\n", "-92\n        +86",
+		"+++ [int] tt.want", "-42\n        +73", "+++ [int] got+double(tt.in)",
 		"--- PASS: TestOrder", "+++ [time.Duration] 1<<shift", "+3.141592653589793", "+0.30000000000000004",
 		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
 		"--- PASS: TestRecover", "--- PASS: TestGenericArray", "--- [int] 810", "--- [int] 811",
@@ -66,7 +69,14 @@ func TestToolExec(t *testing.T) {
 			t.Errorf("missing %q in instrumented output:\n%s", s, out)
 		}
 	}
-	for _, s := range []string{hint, "continued after Require", "__gopwt", "panic:", "unexpected call count"} {
+	for _, msg := range []string{"and", "or"} {
+		_, body, found := strings.Cut(out, `fmt.Sprint("`+msg+`"))`+"\n")
+		line, _, _ := strings.Cut(body, "\n")
+		if !found || strings.Count(line, "|") != 7 {
+			t.Errorf("missing %s operands: %q", msg, line)
+		}
+	}
+	for _, s := range []string{hint, "continued after Require", "__gopwt", "gopwt: compiling original sources", "panic:", "unexpected call count"} {
 		if strings.Contains(out, s) {
 			t.Errorf("unexpected %q in instrumented output:\n%s", s, out)
 		}
@@ -75,14 +85,14 @@ func TestToolExec(t *testing.T) {
 
 	observations := func(binary string) []string {
 		var values []string
-		for line := range strings.SplitSeq(run(binary, 0, "-run=^TestOrder$"), "\n") {
+		for line := range strings.SplitSeq(run(binary, 0, "-run=^Test(Order|Trace)$"), "\n") {
 			if strings.HasPrefix(line, "observed ") {
 				values = append(values, line)
 			}
 		}
 		return values
 	}
-	if normal, powered := observations("go"), observations(exe); len(normal) != 4 || !slices.Equal(normal, powered) {
+	if normal, powered := observations("go"), observations(exe); len(normal) != 13 || !slices.Equal(normal, powered) {
 		t.Fatalf("plain results %v changed to %v", normal, powered)
 	}
 
@@ -101,6 +111,7 @@ func TestToolExec(t *testing.T) {
 	}
 
 	t.Run("legacy examples", func(t *testing.T) { testExamples(t, tool) })
+	t.Run("wide calls", func(t *testing.T) { testWideCalls(t, tool) })
 
 	// Include an ordinary .go file, so the compiler also receives Go's
 	// generated coverage inputs alongside the original test files.

@@ -142,8 +142,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
 }
 
 func TestPkgValue(t *testing.T) {
-	want := fmt.Errorf("error")
-	assert.OK(t, sql.ErrNoRows == want)
+	assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
 }
 
 func TestSelectorExpr(t *testing.T) {

@@ -295,7 +295,7 @@ func TestSelectorExpr(t *testing.T) {
 ```
 
 ```text
-    main_test.go:152: [FAIL Assertion]
+    main_test.go:151: [FAIL Assertion]
         assert.OK(t, u.name == "no-name")
                        |    |
                        |    false
@@ -574,19 +574,18 @@ bar` == "bar")
 
 ```go
 func TestPkgValue(t *testing.T) {
-	want := fmt.Errorf("error")
-	assert.OK(t, sql.ErrNoRows == want)
+	assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
 }
 ```
 
 ```text
-    main_test.go:146: [FAIL Assertion]
-        assert.OK(t, sql.ErrNoRows == want)
+    main_test.go:145: [FAIL Assertion]
+        assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
                          |         |  |
                          |         |  &errors.errorString{s:"error"}
                          |         false
                          &errors.errorString{s:"sql: no rows in result set"}
-        --- [*errors.errorString] want
+        --- [*errors.errorString] fmt.Errorf("error")
         +++ [*errors.errorString] sql.ErrNoRows
         @@ -1,3 +1,3@@
          &errors.errorString{
@@ -713,10 +712,21 @@ For `s.field` and `array[i]`, gopwt does not copy the entire addressable
 struct or array. For `&x`, it records the address without reading `x`.
 
 Go [leaves the order of some reads unspecified](https://go.dev/ref/spec#Order_of_evaluation).
-In `n == inc()-1`, if `inc` modifies `n`, recording `n` first could change the
-test result. gopwt skips reads like these, so the diagram may omit a value
-and the comparison may have no diff. Use separate statements to specify
-the order and see both values.
+For example, in `assert.OK(t, got == double(x), message())`, recording `got`
+first would force it to be read before both calls. Where possible, gopwt
+binds the operands and messages in one assignment and compares the saved
+values. It never evaluates the expression again to fill in a missing value.
+
+Inside a call such as `add(n, next())`, gopwt can record arguments together
+using a private helper generated for that argument count. Slice expansion
+(`args...`) stays in the original call. Short-circuited operands stay on
+their original paths.
+
+Some diagrams omit values or a diff when splitting an expression could
+change its behavior. For example, floating-point `x*y + z` may use a fused
+instruction. gopwt shows the result of the whole expression without
+introducing a separate rounded product. For code that depends on a particular
+read order, use separate statements to make it explicit.
 
 ```go
 before := n

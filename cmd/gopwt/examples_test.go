@@ -43,7 +43,7 @@ func testExamples(t *testing.T, tool string) {
 		{3, "-12\n        +11", "[int] incl()"},
 		{7, "|  16", ""},
 		{3, "+++ [int] incl2(incl2(2))", "[int] 10"},
-		{3, "sql: no rows in result set", "[*errors.errorString] want"},
+		{3, "sql: no rows in result set", "[*errors.errorString] fmt.Errorf(\"error\")"},
 		{2, "\"gopwt\"", "[string] \"no-name\""},
 	}
 	reports := strings.Split(string(out), "[FAIL Assertion]\n")[1:]

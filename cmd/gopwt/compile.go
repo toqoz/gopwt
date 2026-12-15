@@ -105,14 +105,16 @@ func instrument(args []string) (changes map[int][]byte, err error) {
 		Scopes: map[ast.Node]*types.Scope{},
 		Types:  map[ast.Expr]types.TypeAndValue{},
 	}
-	if _, err := conf.Check(pkg, fset, files, info); err != nil {
+	checked, err := conf.Check(pkg, fset, files, info)
+	if err != nil {
 		debugSkip(pkg, err)
 		return nil, nil // Never instrument a partially resolved expression.
 	}
 	changes = map[int][]byte{}
 	for i, src := range sources {
 		file := files[i-start]
-		if out := rewrite(fset.File(file.Pos()), file, info, src); out != nil {
+		p := planner{info: info, pkg: checked, files: fset, scope: info.Scopes[file]}
+		if out := p.rewrite(fset.File(file.Pos()), file, src); out != nil {
 			changes[i] = out
 		}
 	}
