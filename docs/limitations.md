@@ -74,6 +74,27 @@ A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
 | `assert.OK(t, slices.Equal(a, b))` with `a := []int{3}` and `b := []int{5}` | Both slices and a diff. A user-defined `Equal` function gets a diagram without a diff. |
 | `if assert.OK(t, got == twice(2)); ready { … }` where `twice(2)` returns 4 | The call result and `false`. The header has no room for the assignment that would save `got` alongside the call. Put the assertion on its own line before the `if` to see both operands. |
 
+### A conditionally evaluated comparison with a function call
+
+```go
+ready, got := true, 3
+next := func() int { return 2 }
+assert.OK(t, ready && got == next()) // No diff
+assert.OK(t, got == next())          // Diff between 3 and 2
+```
+
+The first report shows `ready`, the return value of `next()` and both
+boolean results. Capturing `got` in place would force the read before
+`next()`. Moving both operands into an assignment before the assertion
+would run `next()` even when `ready` is false. The second assertion can
+use the assignment because its comparison always runs.
+
+In `ready && slices.Equal(s, f())`, both arguments can be
+[recorded together](instrumentation.md#recording-arguments-together)
+inside the call, so the diff is available if the call runs and fails.
+
+### A comparison that can panic
+
 Even a top-level `==` can lose the diff. In this example the operands
 have interface types, so comparing them can panic for some dynamic values.
 The wrapper keeps the comparison intact to avoid moving a possible panic
