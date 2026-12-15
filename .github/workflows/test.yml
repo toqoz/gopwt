@@ -38,7 +38,7 @@ jobs:
         run: go tool gopwt test -race -cover -count=1 ./...
       - name: Compare plain and instrumented assertions
         if: runner.os == 'Linux'
-        run: python3 difftest.py --seed 1
+        run: python3 difftest.py --seed "${{ github.run_number }}"
       - name: Test with trimmed source paths
         if: runner.os == 'Linux' && matrix.go == '1.27.x'
         run: go test -trimpath -short ./...

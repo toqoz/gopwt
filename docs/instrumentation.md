@@ -249,9 +249,12 @@ different calls or display the wrong operands.
 ## Differential testing
 
 From the repository root, run [difftest.py](../difftest.py) with Python 3.
-It uses only the standard library. CI runs seed 1 on each supported Go
-version on Linux. Each seed exercises 189 fixed cases and, by default,
-300 generated cases. The script compares subtest results, call traces,
+It uses only the standard library. Each Linux job uses the workflow run
+number as its seed. This gives every Go version the same cases and
+preserves them on a rerun. Local runs default to seed 1.
+
+Each seed exercises 189 fixed cases and, by default, 300 generated
+cases. The script compares subtest results, call traces,
 recorded state and recovered panics between `go test` and
 `go tool gopwt test`. The generated assertions can fail on purpose.
 The script succeeds only if the observations match and the instrumented
