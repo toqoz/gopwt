@@ -8,7 +8,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/k0kubun/pp"
 	"github.com/mattn/go-runewidth"
 )
 
@@ -268,8 +267,7 @@ func formatValueForDiff(a interface{}) string {
 	if a, ok := a.(string); ok {
 		return a
 	}
-	pp.ColoringEnabled = false
-	return pp.Sprint(a)
+	return formatValue(a)
 }
 
 func truncate(s string, w int, tail string) string {

@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	"github.com/ToQoz/gopwt/assert"
@@ -13,7 +12,11 @@ import (
 )
 
 func TestPkgcacheFor(t *testing.T) {
-	gopath := strings.Split(os.Getenv("GOPATH"), string(filepath.ListSeparator))[0]
+	gopath := t.TempDir()
+	t.Setenv("GOPATH", gopath)
+	if err := os.MkdirAll(filepath.Join(gopath, "src", "github.com", "ToQoz", "gopwt"), 0755); err != nil {
+		t.Fatal(err)
+	}
 
 	pkgcache := PkgcacheFor(false, "", "github.com/ToQoz/gopwt")
 

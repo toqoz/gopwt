@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/ToQoz/gopwt/translator"
@@ -20,8 +21,13 @@ var (
 	testdata = flag.String("testdata", "testdata", "name of test data directories. e.g. -testdata testdata,migrations")
 )
 
-// Empower empower your tests. Call in `func TestMain(m *testing.M)`
+// Empower runs the legacy GOPATH translator. It is a no-op in module builds.
+//
+// Deprecated: Use go test -toolexec=gopwt instead.
 func Empower() {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Path != "" {
+		return
+	}
 	if os.Getenv("GOPWT_OFF") != "" {
 		return
 	}
