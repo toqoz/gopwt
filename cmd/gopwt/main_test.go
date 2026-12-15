@@ -15,6 +15,7 @@ func TestToolExec(t *testing.T) {
 		t.Skip("builds and runs a separate test package")
 	}
 	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOPWT_DEBUG", "")
 	exe := filepath.Join(t.TempDir(), "gopwt")
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
@@ -38,18 +39,22 @@ func TestToolExec(t *testing.T) {
 	plain := func() {
 		t.Helper()
 		out := run(true, "-run=^TestFailure$")
-		if !strings.Contains(out, hint) || strings.Contains(out, "+++ [int] got") {
+		if !strings.Contains(out, hint) || strings.Contains(out, "+++ [int]") {
 			t.Fatalf("unexpected plain assertion output:\n%s", out)
 		}
 	}
 	plain()
 	out := run(true, tool)
 	for _, s := range []string{
-		"--- PASS: TestEvaluation", "sample_test.go:54: [FAIL Assertion]",
+		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
+		"--- [int] 42", "+++ [int] *ptr", "[]int{80, 81, 82, 83}", "[]int{81, 82}",
+		"--- [int] 701", "--- [int] 702", "--- [int] 703", "--- [int] 704",
+		"[FAIL Assertion] sample_test.go:", "-705\n        +5", "Assertion messages:",
+		"sample_test.go:54: [FAIL Assertion]",
 		"check.OK(t, Add(got, 2) == want, messages...)", "a useful message",
 		"-99\n        +42", "required", "skip by gopwt/assert.Require",
 		"external_test.go:10: [FAIL Assertion]", "        73\n",
-		"--- [string] want", "--- [[]int] want", "(*int)(nil)", "-2\n        +1",
+		"--- [string] \"expected\"", "--- [[]int] []int{17}", "(*int)(nil)", "-2\n        +1",
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("missing %q in instrumented output:\n%s", s, out)
@@ -61,6 +66,7 @@ func TestToolExec(t *testing.T) {
 		}
 	}
 	plain()
+	t.Run("legacy examples", func(t *testing.T) { testExamples(t, tool) })
 
 	// Include an ordinary .go file, so the compiler also receives Go's
 	// generated coverage inputs alongside the original test files.

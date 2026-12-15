@@ -4,70 +4,82 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
+	"path/filepath"
 )
 
-// rewrite edits byte ranges in the original file. It never prints the AST.
-// Each assertion gets a block-local recorder, even inside a loop.
+// rewrite edits byte ranges in the original file. The AST is read-only.
+// A fresh recorder belongs to each evaluation, even in loops and defers.
 func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []byte {
 	name := "__gopwt"
-	for bytes.Contains(src, []byte(name)) {
+	for bytes.Contains(src, []byte(name)) || info.Scopes[root].Parent().Lookup(name+"Pkg") != nil {
 		name += "_"
 	}
 	var out bytes.Buffer
 	cursor := 0
+	dot := false
 	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
-		stmt, ok := n.(*ast.ExprStmt)
-		if !ok {
-			return true
-		}
-		// A block cannot replace the simple statement in an if/for header.
-		switch stack[len(stack)-1].(type) {
-		case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.LabeledStmt:
+		var call *ast.CallExpr
+		header, delayed := false, false
+		switch s := n.(type) {
+		case *ast.GoStmt:
+			call, delayed = s.Call, true
+		case *ast.DeferStmt:
+			call, delayed = s.Call, true
+		case *ast.ExprStmt:
+			call, _ = ast.Unparen(s.X).(*ast.CallExpr)
+			if call == nil || s.X != call {
+				return true
+			}
+			switch stack[len(stack)-1].(type) {
+			case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.LabeledStmt:
+			default:
+				header = true
+			}
 		default:
 			return true
 		}
-		call, ok := stmt.X.(*ast.CallExpr)
-		if !ok || len(call.Args) < 2 {
+		if len(call.Args) < 2 {
 			return true
 		}
 		fn := function(info, call.Fun)
-		if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != assertPath {
+		if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != assertPath ||
+			(fn.Name() != "OK" && fn.Name() != "Require") {
 			return true
 		}
-		if fn.Name() != "OK" && fn.Name() != "Require" {
-			return true
-		}
-		qualifier := ""
+		qualifier := name + "Pkg."
 		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
 			qualifier = sel.X.(*ast.Ident).Name + "."
+		} else {
+			dot = true
 		}
-		if cursor == 0 {
-			fmt.Fprintf(&out, "//line %s:1\n", file.Name())
-		}
+
 		start, end := file.Offset(call.Pos()), file.Offset(call.End())
-		out.Write(src[cursor:start])
-		e := expression{
-			file: file, info: info, src: src, out: &out,
-			start: start, cursor: file.Offset(call.Fun.End()), name: name, qualifier: qualifier,
-		}
-		got, want := e.operands(call.Args[1])
-		fmt.Fprintf(&out, "{%s:=%sNewRecorder(%q,%d,%d);", name, qualifier, string(src[start:end]), got, want)
-		// Supply string literals for the diff without changing their type
-		// or substituting anything into the original comparison.
-		if bin, ok := ast.Unparen(call.Args[1]).(*ast.BinaryExpr); ok && bin.Op == token.EQL {
-			for _, op := range []ast.Expr{bin.X, bin.Y} {
-				if v := info.Types[op].Value; v != nil && v.Kind() == constant.String {
-					fmt.Fprintf(&out, "%s.Record(%d,%q);", name, e.pos(op), constant.StringVal(v))
-				}
-			}
-		}
-		fmt.Fprintf(&out, "%s.%s", name, fn.Name())
+		e := expression{file: file, info: info, src: src, start: start, cursor: file.Offset(call.Fun.End()), name: name, qualifier: qualifier}
+		e.comparison(call.Args[1])
 		e.capture(call.Args[1])
+		out.Write(src[cursor:file.Offset(n.Pos())])
+		// Only a simple statement fits in an if, switch or for header.
+		if header {
+			out.WriteString("func()")
+		}
+		fmt.Fprintf(&out, "{%s:=%sNewRecorder(%q);", name, qualifier, string(src[start:end]))
+		if delayed {
+			// The call stack at reporting time no longer identifies the statement.
+			fmt.Fprintf(&out, "%s.Location=%q;", name, fmt.Sprintf("%s:%d", filepath.Base(file.Name()), file.Line(n.Pos())))
+		}
+		out.Write(e.setup.Bytes())
+		// Keep go/defer immediately before the final call so t, the condition,
+		// and variadic messages are evaluated now, in the calling goroutine.
+		out.Write(src[file.Offset(n.Pos()):start])
+		fmt.Fprintf(&out, "%s.%s", name, fn.Name())
+		out.Write(e.out.Bytes())
 		out.Write(src[e.cursor:end])
 		out.WriteByte('}')
+		if header {
+			out.WriteString("()")
+		}
 		cursor = end
 		return false
 	})
@@ -75,12 +87,27 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 		return nil
 	}
 	out.Write(src[cursor:])
-	return out.Bytes()
+	var result bytes.Buffer
+	fmt.Fprintf(&result, "//line %s:1\n", file.Name())
+	if dot {
+		// An unqualified Capture or NewRecorder may resolve to a local
+		// declaration. Give generated code its own file-scoped import and
+		// keep the original dot import used even if we replaced every call.
+		at := file.Offset(root.Name.End())
+		result.Write(out.Next(at))
+		fmt.Fprintf(&result, ";import %sPkg %q", name, assertPath)
+	}
+	result.Write(out.Bytes())
+	if dot {
+		result.WriteString("\nvar _ = OK\n")
+	}
+	return result.Bytes()
 }
 
-func function(info *types.Info, e ast.Expr) *types.Func {
+// function resolves package functions, excluding methods and shadowed imports.
+func function(info *types.Info, expr ast.Expr) *types.Func {
 	var id *ast.Ident
-	switch x := e.(type) {
+	switch x := expr.(type) {
 	case *ast.Ident:
 		id = x
 	case *ast.SelectorExpr:
@@ -95,107 +122,4 @@ func function(info *types.Info, e ast.Expr) *types.Func {
 	}
 	fn, _ := info.Uses[id].(*types.Func)
 	return fn
-}
-
-type expression struct {
-	file            *token.File
-	info            *types.Info
-	src             []byte
-	out             *bytes.Buffer
-	start, cursor   int
-	name, qualifier string
-}
-
-func (e *expression) pos(expr ast.Expr) int {
-	expr = ast.Unparen(expr)
-	p := expr.Pos()
-	switch x := expr.(type) {
-	case *ast.BinaryExpr:
-		p = x.OpPos
-	case *ast.SelectorExpr:
-		p = x.Sel.Pos()
-	case *ast.IndexExpr:
-		p = x.Lbrack
-	}
-	return e.file.Offset(p) - e.start
-}
-
-func (e *expression) operands(expr ast.Expr) (int, int) {
-	switch x := ast.Unparen(expr).(type) {
-	case *ast.BinaryExpr:
-		if x.Op == token.EQL {
-			return e.pos(x.X), e.pos(x.Y)
-		}
-	case *ast.CallExpr:
-		if fn := function(e.info, x.Fun); fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "reflect" && fn.Name() == "DeepEqual" && len(x.Args) == 2 {
-			return e.pos(x.Args[0]), e.pos(x.Args[1])
-		}
-	}
-	return -1, -1
-}
-
-// Capture only evaluated, single-valued operands. Wrapping a constant can
-// change its default type or turn a compile-time operation into a runtime one.
-func (e *expression) capture(expr ast.Expr) {
-	expr = ast.Unparen(expr)
-	tv := e.info.Types[expr]
-	if !tv.IsValue() || tv.Value != nil || tv.IsNil() {
-		return
-	}
-	switch tv.Type.(type) {
-	case *types.Tuple, *types.Signature:
-		// A generic function argument may depend on the callee for inference.
-		return
-	}
-	if e.needsContext(expr) {
-		return
-	}
-	e.out.Write(e.src[e.cursor:e.file.Offset(expr.Pos())])
-	fmt.Fprintf(e.out, "%sCapture(%s,%d,", e.qualifier, e.name, e.pos(expr))
-	e.cursor = e.file.Offset(expr.Pos())
-	switch x := expr.(type) {
-	case *ast.BinaryExpr:
-		e.capture(x.X)
-		e.capture(x.Y)
-	case *ast.UnaryExpr:
-		if x.Op != token.AND {
-			e.capture(x.X)
-		}
-	case *ast.CallExpr:
-		// Leave the callee intact, including any implicit pointer receiver.
-		// Builtins may require special argument syntax or addressability.
-		if !e.info.Types[x.Fun].IsBuiltin() {
-			for _, arg := range x.Args {
-				e.capture(arg)
-			}
-		}
-	case *ast.IndexExpr:
-		// Keep the indexed value addressable. The index alone is an rvalue.
-		e.capture(x.Index)
-	}
-	end := e.file.Offset(expr.End())
-	e.out.Write(e.src[e.cursor:end])
-	e.out.WriteByte(')')
-	e.cursor = end
-}
-
-// Comparisons produce untyped booleans and a shifted constant can acquire
-// its type from the surrounding expression. A generic call would prematurely
-// default them to bool and int. Keep those operands in their original context.
-func (e *expression) needsContext(expr ast.Expr) bool {
-	expr = ast.Unparen(expr)
-	switch x := expr.(type) {
-	case *ast.BinaryExpr:
-		switch x.Op {
-		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-			return !types.Identical(types.Default(e.info.TypeOf(x)), types.Typ[types.Bool])
-		}
-		if x.Op == token.SHL || x.Op == token.SHR {
-			return e.info.Types[x.X].Value != nil || e.needsContext(x.X)
-		}
-		return e.needsContext(x.X) || e.needsContext(x.Y)
-	case *ast.UnaryExpr:
-		return e.needsContext(x.X)
-	}
-	return false
 }

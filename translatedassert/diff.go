@@ -25,7 +25,14 @@ const (
 	diffTypeLine
 )
 
-func diff(pa, pb posValuePair) (string, diffType) {
+func typeName(v any) string {
+	if c, ok := v.(constantValue); ok {
+		return c.typ
+	}
+	return fmt.Sprintf("%T", v)
+}
+
+func diff(pa, pb posValuePair, color bool) (string, diffType) {
 	a := formatValueForDiff(pa.Value)
 	b := formatValueForDiff(pb.Value)
 
@@ -52,15 +59,15 @@ func diff(pa, pb posValuePair) (string, diffType) {
 			}
 		}
 	}
-	// changes are less than 10%, use line-diff
+	// Use a line diff if over 20% of the text changed.
 	changes := total[diffmatchpatch.DiffInsert] + total[diffmatchpatch.DiffDelete]
 	if float64(changes)/float64(changes+total[diffmatchpatch.DiffEqual]) > 0.2 {
 		dtype = diffTypeLine
 	}
 
 	ret := ""
-	ret += fmt.Sprintf("--- [%T] %s\n", pa.Value, pa.OriginalExpr)
-	ret += fmt.Sprintf("+++ [%T] %s\n", pb.Value, pb.OriginalExpr)
+	ret += fmt.Sprintf("--- [%s] %s\n", typeName(pa.Value), pa.OriginalExpr)
+	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(pb.Value), pb.OriginalExpr)
 	ret += "@@ -1," + strconv.Itoa(strings.Count(a, "\n")+1) + " +1," + strconv.Itoa(strings.Count(b, "\n")+1) + "@@\n"
 	if dtype == diffTypeLine {
 		diffs = lineDiff(a, b)
@@ -68,13 +75,17 @@ func diff(pa, pb posValuePair) (string, diffType) {
 		ins = "+%s"
 		del = "-%s"
 	}
+	if color {
+		ins = "\x1b[32m" + ins + "\x1b[39m"
+		del = "\x1b[31m" + del + "\x1b[39m"
+	}
 	for _, d := range diffs {
 		var format string
 		switch d.Type {
 		case diffmatchpatch.DiffInsert:
-			format = green(ins)
+			format = ins
 		case diffmatchpatch.DiffDelete:
-			format = red(del)
+			format = del
 		case diffmatchpatch.DiffEqual:
 			format = eql
 		}
@@ -82,22 +93,6 @@ func diff(pa, pb posValuePair) (string, diffType) {
 	}
 
 	return ret, dtype
-}
-
-func green(s string) string {
-	if !stdoutIsatty {
-		return s
-	}
-
-	return "\x1b[32m" + s + "\x1b[39m"
-}
-
-func red(s string) string {
-	if !stdoutIsatty {
-		return s
-	}
-
-	return "\x1b[31m" + s + "\x1b[39m"
 }
 
 func charaDiff(a, b string) []diffmatchpatch.Diff {

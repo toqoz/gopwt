@@ -69,3 +69,51 @@ func TestDetails(t *testing.T) {
 	var p *int
 	check.OK(t, p != nil && *p == 0)
 }
+
+func TestSemantics(t *testing.T) {
+	var ptr *[2]int
+	check.OK(t, len(*ptr) == 2) // len must not dereference a nil array pointer.
+	var mask uint64 = 1 << 63
+	shift := uint(63)
+	check.OK(t, mask == 1<<shift)
+	check.OK(t, mask == 1<<63)
+	check.OK(t, func(v flag) bool { return bool(v) }(mask > 0))
+	a := [3]int{1, 2, 3}
+	mutate := func(s []int) int { s[0]++; return s[0] }
+	check.OK(t, mutate(a[1:]) == 3)
+	check.OK(t, &a[1] == &a[:][1] && a[1] == 3)
+	check.OK(t, reflect.DeepEqual([][]int{{a[1]}}, [][]int{{3}}))
+
+	order := ""
+	arg := func() *testing.T { order += "t"; return t }
+	next := func() bool { order += "b"; return true }
+	msg := func() string { order += "m"; return "message" }
+	defer check.OK(arg(), next(), msg())
+	go check.OK(arg(), next(), msg())
+	if order != "tbmtbm" {
+		t.Fatal("unexpected argument order", order)
+	}
+}
+
+func TestOperands(t *testing.T) {
+	xs := []int{80, 81, 82, 83}
+	i, j, k := 1, 3, 4
+	ptr := &i
+	check.OK(t, len(xs[i:j:k]) == 42)
+	check.OK(t, xs[i] == 42)
+	check.OK(t, *ptr == 42)
+}
+
+func TestStatements(t *testing.T) {
+	n := 5
+	if check.OK(t, n == 701); true {
+	}
+	switch check.OK(t, n == 702); n {
+	}
+	for check.OK(t, n == 703); n == 5; check.OK(t, n == 704) {
+		n++
+	}
+	n = 5
+	defer check.OK(t, n == 705)
+	n++
+}

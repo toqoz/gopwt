@@ -53,7 +53,11 @@ func run(tool string, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	if os.Getenv("GOPWT_DEBUG") == "" {
+		defer os.RemoveAll(dir)
+	} else {
+		fmt.Fprintln(os.Stderr, "gopwt: keeping instrumented files in", dir)
+	}
 	for i, content := range changes {
 		path := filepath.Join(dir, filepath.Base(args[i]))
 		if err := os.WriteFile(path, content, 0600); err != nil {

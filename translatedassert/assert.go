@@ -4,16 +4,17 @@ package translatedassert
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/k0kubun/pp/v3"
 	"github.com/mattn/go-runewidth"
 )
 
 var cachedFuncRet = map[string]map[int]interface{}{}
 var cachedFuncRetMutex = &sync.Mutex{}
-var stdoutIsatty bool
 
 type posValuePair struct {
 	Pos          int
@@ -31,7 +32,7 @@ func NewPosValuePair(pos int, v interface{}, powerd bool, origexpr string) posVa
 // OK has nodoc
 // **This is not for human**
 func OK(t *testing.T, e bool, messages []string, header, filename string, line int, origexpr string, termw int, expectedPos, gotPos int, pvPairs ...posValuePair) {
-	stdoutIsatty = termw > 0
+	stdoutIsatty := termw > 0
 
 	if e {
 		return
@@ -76,7 +77,7 @@ func OK(t *testing.T, e bool, messages []string, header, filename string, line i
 				got = pv
 			}
 		}
-		diffOutput, _ := diff(expected, got)
+		diffOutput, _ := diff(expected, got, stdoutIsatty)
 		lines = append(lines, diffOutput)
 		lines = append(lines, "")
 	}
@@ -264,10 +265,18 @@ func formatValue(a interface{}) string {
 }
 
 func formatValueForDiff(a interface{}) string {
-	if a, ok := a.(string); ok {
-		return a
+	switch v := a.(type) {
+	case string:
+		return v
+	case constantValue:
+		if s, err := strconv.Unquote(v.repr); err == nil {
+			return s
+		}
+		return v.repr
 	}
-	return formatValue(a)
+	printer := pp.New()
+	printer.SetColoringEnabled(false)
+	return printer.Sprint(a)
 }
 
 func truncate(s string, w int, tail string) string {

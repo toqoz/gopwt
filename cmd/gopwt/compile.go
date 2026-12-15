@@ -84,8 +84,9 @@ func instrument(args []string) (map[int][]byte, error) {
 		}),
 	}
 	info := &types.Info{
-		Uses:  map[*ast.Ident]types.Object{},
-		Types: map[ast.Expr]types.TypeAndValue{},
+		Uses:   map[*ast.Ident]types.Object{},
+		Scopes: map[ast.Node]*types.Scope{},
+		Types:  map[ast.Expr]types.TypeAndValue{},
 	}
 	if _, err := conf.Check(pkg, fset, files, info); err != nil {
 		return nil, nil // Never instrument a partially resolved expression.
