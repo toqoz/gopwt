@@ -40,6 +40,9 @@ temporary copies of just the changed test files. Your checkout is unchanged.
 The first build with a new wrapper can take longer because it uses a
 separate compiler cache key.
 
+See [how gopwt chooses which values to record](docs/instrumentation.md)
+for a worked example, an evaluation order diagram and the generated Go code.
+
 Each assertion records values as Go evaluates the expression. A skipped
 operand of `&&` or `||` produces no record. Values are formatted only on
 failure. Pointers, slices and maps keep their ordinary Go reference semantics.
