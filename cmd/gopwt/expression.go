@@ -179,8 +179,12 @@ func (e *expression) emit(o *observation) {
 			fmt.Fprintf(&e.out, "%d,", pos)
 		}
 	}
-	for _, child := range o.children {
-		e.emit(child)
+	if o.branch != nil {
+		e.emitBranch(o)
+	} else {
+		for _, child := range o.children {
+			e.emit(child)
+		}
 	}
 	if o.group != nil {
 		e.writeUntil(expr.(*ast.CallExpr).Rparen)

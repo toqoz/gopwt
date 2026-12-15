@@ -79,15 +79,22 @@ A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
 ```go
 ready, got := true, 3
 next := func() int { return 2 }
-assert.OK(t, ready && got == next()) // No diff
-assert.OK(t, got == next())          // Diff between 3 and 2
+assert.OK(t, ready && got == next())  // Diff between 3 and 2
+assert.OK(t, !ready && got == next()) // No call to next and no diff
 ```
 
-The first report shows `ready`, the return value of `next()` and both
-boolean results. Capturing `got` in place would force the read before
-`next()`. Moving both operands into an assignment before the assertion
-would run `next()` even when `ready` is false. The second assertion can
-use the assignment because its comparison always runs.
+The first assertion [records both operands together](instrumentation.md#comparisons-inside-short-circuit-expressions)
+inside the right branch. The second assertion skips that branch.
+
+In the following example a local variable shadows the type name `int`.
+The wrapper cannot use that name in the generated function signature,
+so the report shows the result of `next()` but omits the left operand
+and the diff. Renaming the local variable restores both.
+
+```go
+int := 3
+assert.OK(t, ready && int == next())
+```
 
 In `ready && slices.Equal(s, f())`, both arguments can be
 [recorded together](instrumentation.md#recording-arguments-together)

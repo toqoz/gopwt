@@ -717,6 +717,7 @@ determines what gopwt can show.
 | `ok := got == want` followed by `assert.OK(t, ok)` | Only the value of `ok` (`false`) |
 | `check := assert.OK` followed by `check(t, got == want)` | Both values and a diff if the local variable is never reassigned and its address is never taken |
 | `assert.OK(t, ready && got == want)` | A diff when `ready` is true. Otherwise Go skips the comparison. |
+| `assert.OK(t, ready && got == next())` with `next` returning 2 | When `ready` is true, a diff between 3 and 2. Otherwise `next()` never runs. |
 
 gopwt shows diffs for `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal`
 and `maps.Equal` when it captures both operands. With `&&` and `||`, only

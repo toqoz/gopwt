@@ -42,6 +42,14 @@ func testCommonReports(t *testing.T, out string) {
 		{"a.OK(t, pretend{}.Equal(got, want))", nil},
 		{"a.OK(t, !(got == got))", nil},
 		{"a.OK(t, ok)", nil},
+		{"assert.OK(t, ready && got == next())", []string{"[int] next()"}},
+		{"assert.OK(t, !ready || got == next())", []string{"[int] next()"}},
+		{"assert.OK(t, got == next() && ready)", []string{"[int] next()"}},
+		{"assert.OK(t, (got == next() || ready) && got == 7)", []string{"[int] 7"}},
+		{"assert.OK(t, ready && (got == next() || got == 7))", []string{"[int] next()", "[int] 7"}},
+		{"assert.OK(t, !ready && got == next())", nil},
+		{"assert.OK(t, ready && got < next())", nil},
+		{"assert.OK(t, ready && got ==", []string{"[int] next()"}},
 		{"check(t, got == want)", []string{"[int] want"}},
 		{"again(t, got == want)", []string{"[int] want"}},
 		{"check(t, a.Equal(got, want))", nil},
@@ -71,6 +79,12 @@ func testCommonReports(t *testing.T, out string) {
 		{"a.OK(t, (n+next())/2 == want)", 6, "-9\n        +2"},
 		{"a.OK(t, x+y == update())", 5, "-4\n        +5"},
 		{"a.OK(t, x+y == boxed())", 3, "-4\n        +5"},
+		{"assert.OK(t, ready && got == next())", 5, "-2\n        +3"},
+		{"assert.OK(t, !ready && got == next())", 3, "false"},
+		{"assert.OK(t, ready && got < next())", 5, "false"},
+		{"assert.OK(t, ready && got+next() == 7)", 6, "-7\n        +5"},
+		{`assert.OK(t, ready && got == next(), fmt.Sprint("extra"))`, 5, "-2\n        +3"},
+		{`assert.OK(t, ready && got == next(), func() string { got = 99; return "changed" }())`, 5, "-2\n        +3"},
 	} {
 		body := reports[tc.call]
 		marks, _, _ := strings.Cut(body, "\n")

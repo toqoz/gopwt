@@ -132,6 +132,33 @@ wrapper keeps the original comparison and can omit the left operand.
 The [regression tests](../cmd/gopwt/testdata/sample/plan_test.go) compare
 outcomes with plain Go because the read order can depend on build flags.
 
+### Comparisons inside short-circuit expressions
+
+In `assert.OK(t, ready && got == next())`, moving `next()` into an
+assignment before the assertion would call it even if `ready` were false.
+Wrapping `got` in a call would force the read before `next()`.
+
+The [wrapper](../cmd/gopwt/logical.go) can bind both operands as arguments
+to a function literal where the comparison already occurs. For integer
+operands, the condition looks like this with shorter names and just the
+captures for the two values.
+
+```go
+ready && func(left, right int) bool {
+    return assert.Capture(&r, 22, left) == right
+}(got, assert.Capture(&r, 29, next()))
+```
+
+Go still decides when to read `got` relative to `next()`. When `ready`
+is false, Go skips the entire call. All original calls remain in the
+caller, including a direct `recover()` in a deferred function. The function
+body compares the saved values using the original Go operator.
+
+The same rule applies to either operand of `&&` and `||`, including
+nested conditions. It shares the integer and interface conversion rules
+above. When a required type cannot be named in this scope, gopwt keeps
+the original comparison with just the [safe captures](limitations.md#a-conditionally-evaluated-comparison-with-a-function-call).
+
 ### Which comparisons get a diff
 
 gopwt recognizes `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal` and

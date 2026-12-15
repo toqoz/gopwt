@@ -35,6 +35,7 @@ type observation struct {
 	conditional bool
 	split       bool // perform integer arithmetic on operands bound in the same assignment
 	children    []*observation
+	branch      *branchComparison
 	group       []string // parameter types for a single, simultaneous argument capture
 }
 
@@ -213,7 +214,7 @@ func (p *planner) children(o *observation, expr ast.Expr, last token.Pos) {
 	switch x := expr.(type) {
 	case *ast.BinaryExpr:
 		if x.Op == token.LAND || x.Op == token.LOR {
-			o.children = append(o.children, p.plan(x.X, p.lastEffect(x.X), o.conditional), p.plan(x.Y, p.lastEffect(x.Y), true))
+			o.children = append(o.children, p.logicalOperand(x.X, o.conditional), p.logicalOperand(x.Y, true))
 		} else if !p.fused(x) {
 			add(x.X)
 			add(x.Y)
