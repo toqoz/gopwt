@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -103,27 +104,67 @@ func run(tool string, args []string) error {
 	// Keep the compiler's original argument order and only swap changed files.
 	changes, err := instrument(args)
 	if err != nil {
-		return err
+		return fallback(cmd, err)
 	}
 	if len(changes) == 0 {
 		return cmd.Run()
 	}
-	dir, err := os.MkdirTemp("", "gopwt-*")
+	debug := os.Getenv("GOPWT_DEBUG") != ""
+	dir, err := os.MkdirTemp(workDir(args, debug), "gopwt-*")
 	if err != nil {
-		return err
+		return fallback(cmd, err)
 	}
-	if os.Getenv("GOPWT_DEBUG") == "" {
+	if !debug {
 		defer os.RemoveAll(dir)
 	} else {
 		fmt.Fprintln(os.Stderr, "gopwt: keeping instrumented files in", dir)
 	}
+	instrumented := exec.Command(tool, args...)
 	for i, content := range changes {
 		path := filepath.Join(dir, filepath.Base(args[i]))
 		if err := os.WriteFile(path, content, 0600); err != nil {
-			return err
+			return fallback(cmd, err)
 		}
-		cmd.Args[i+1] = path
+		instrumented.Args[i+1] = path
 	}
+	// Keep diagnostics from a failed rewrite out of the compiler's normal
+	// output. If the original source also fails, Go reports its real error.
+	var log bytes.Buffer
+	instrumented.Stdin = cmd.Stdin
+	instrumented.Stdout, instrumented.Stderr = &log, &log
+	if err := instrumented.Run(); err != nil {
+		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
+			if debug {
+				fmt.Fprint(os.Stderr, log.String())
+			}
+			reason, _, _ := strings.Cut(log.String(), "\n")
+			if reason == "" {
+				reason = err.Error()
+			}
+			return fallback(cmd, fmt.Errorf("instrumented compile failed: %s", reason))
+		}
+		return err
+	}
+	_, err = log.WriteTo(cmd.Stdout)
+	return err
+}
+
+// cmd/go removes the work directory even when the build is interrupted.
+// Debug files must outlive it.
+func workDir(args []string, debug bool) string {
+	if !debug {
+		for i, arg := range args {
+			if arg == "-o" && i+1 < len(args) {
+				return filepath.Dir(args[i+1])
+			}
+		}
+	}
+	return ""
+}
+
+func fallback(cmd *exec.Cmd, reason error) error {
+	first, _, _ := strings.Cut(reason.Error(), "\n")
+	fmt.Fprintln(os.Stderr, "gopwt: compiling original sources:", first)
 	return cmd.Run()
 }
 

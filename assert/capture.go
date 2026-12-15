@@ -1,5 +1,7 @@
 package assert
 
+import "fmt"
+
 // Capture records a subexpression and passes its value back to the original
 // Go expression. Only the generated code needs to call it.
 func Capture[T any](r *Recorder, pos int, value T) T {
@@ -7,10 +9,13 @@ func Capture[T any](r *Recorder, pos int, value T) T {
 	return value
 }
 
-// CaptureAddress observes an addressable operand without replacing it with a
-// copy. In particular, &x must still point at x, and slicing an array must
-// still share its backing store.
+// CaptureAddress records &x without reading x, even when rendering a failure.
+// The address may belong to an atomic variable or a concurrently updated field.
 func CaptureAddress[T any](r *Recorder, pos int, p *T) *T {
-	r.record(pos, *p)
+	r.record(pos, address{p})
 	return p
 }
+
+type address struct{ ptr any }
+
+func (a address) GoString() string { return fmt.Sprintf("(%T)(%p)", a.ptr, a.ptr) }

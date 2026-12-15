@@ -49,3 +49,34 @@ func TestTerminalOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestAddressIsNotDereferenced(t *testing.T) {
+	type data struct{ Secret string }
+	x := data{Secret: "must not be read"}
+	y := data{}
+	var r Recorder
+	r.Start("&x == &y", "").Compare(0, "&x", 6, "&y")
+	if CaptureAddress(&r, 0, &x) != &x || CaptureAddress(&r, 6, &y) != &y {
+		t.Fatal("address changed")
+	}
+	got := r.render(nil, 0, false)
+	if strings.Contains(got, x.Secret) || !strings.Contains(got, "(*assert.data)(0x") {
+		t.Fatal(got)
+	}
+}
+
+func TestFloatPrecision(t *testing.T) {
+	type amount float64
+	for _, v := range []struct {
+		value any
+		want  string
+	}{
+		{amount(0.30000000000000004), "0.30000000000000004"},
+		{float64(0.3), "0.3"},
+		{float32(0.3), "0.3"},
+	} {
+		if got := formatValueForDiff(v.value); got != v.want {
+			t.Errorf("%T formatted as %s, want %s", v.value, got, v.want)
+		}
+	}
+}

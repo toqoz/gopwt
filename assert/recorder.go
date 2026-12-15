@@ -53,11 +53,15 @@ func (r *Recorder) Constant(offset int, typ, repr string) *Recorder {
 
 // Literal keeps a literal for comparison without repeating it in the diagram.
 func (r *Recorder) Literal(offset int, typ, repr string) *Recorder {
-	r.values = append(r.values, posValuePair{pos: offset, value: constantValue{typ, repr}, hidden: true})
+	r.record(offset, constantValue{typ, repr})
+	r.values[len(r.values)-1].hidden = true
 	return r
 }
 
-// record saves a value without formatting it on the success path.
+// Keep the slice growth path out of every generated capture. Inlining
+// it at thousands of call sites can dominate compile time and binary size.
+//
+//go:noinline
 func (r *Recorder) record(offset int, value any) {
 	r.values = append(r.values, posValuePair{pos: offset, value: value})
 }

@@ -47,6 +47,7 @@ func TestToolExec(t *testing.T) {
 	plain()
 	out := run("go", 1, tool)
 	for _, s := range []string{
+		"--- PASS: TestOrder", "+++ [time.Duration] 1<<shift", "+3.141592653589793", "+0.30000000000000004",
 		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
 		"--- PASS: TestRecover", "--- PASS: TestGenericArray", "--- [int] 810", "--- [int] 811",
 		"+++ [sample.count] 1<<shift", "+9223372036854775808", "+++ [sample.flag] (mask > 0)",
@@ -71,6 +72,20 @@ func TestToolExec(t *testing.T) {
 		}
 	}
 	plain()
+
+	observations := func(binary string) []string {
+		var values []string
+		for line := range strings.SplitSeq(run(binary, 0, "-run=^TestOrder$"), "\n") {
+			if strings.HasPrefix(line, "observed ") {
+				values = append(values, line)
+			}
+		}
+		return values
+	}
+	if normal, powered := observations("go"), observations(exe); len(normal) != 4 || !slices.Equal(normal, powered) {
+		t.Fatalf("plain results %v changed to %v", normal, powered)
+	}
+	t.Run("incompatible runtime", func(t *testing.T) { testIncompatibleRuntime(t, tool) })
 
 	// Only the command prefix changes. Compare the complete diagnostics
 	// before testing prints the elapsed time.

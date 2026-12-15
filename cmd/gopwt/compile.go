@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	goversion "go/version"
 	"io"
 	"os"
 	"runtime"
@@ -15,7 +17,15 @@ import (
 const assertPath = "github.com/ToQoz/gopwt/assert"
 
 // instrument returns replacements indexed by compiler argument number.
-func instrument(args []string) (map[int][]byte, error) {
+func instrument(args []string) (changes map[int][]byte, err error) {
+	// go/importer can panic on an unsupported export format. Never pass
+	// partially rewritten files to the compiler if analysis fails.
+	defer func() {
+		if cause := recover(); cause != nil {
+			changes = nil
+			err = fmt.Errorf("source analysis failed: %v", cause)
+		}
+	}()
 	// cmd/go puts all Go source paths at the end of the compile command.
 	start := len(args)
 	tests := false
@@ -27,9 +37,11 @@ func instrument(args []string) (map[int][]byte, error) {
 		return nil, nil
 	}
 
-	var cfg, pkg string
+	var cfg, pkg, compiler string
 	for i, arg := range args[:start] {
 		switch arg {
+		case "-goversion":
+			compiler = args[i+1]
 		case "-importcfg":
 			cfg = args[i+1]
 		case "-p":
@@ -54,6 +66,10 @@ func instrument(args []string) (map[int][]byte, error) {
 		return nil, nil
 	}
 
+	if goversion.IsValid(compiler) && goversion.IsValid(runtime.Version()) && goversion.Lang(compiler) != goversion.Lang(runtime.Version()) {
+		return nil, fmt.Errorf("gopwt built with %s, compiler is %s; rebuild gopwt with the current Go toolchain", runtime.Version(), compiler)
+	}
+
 	fset := token.NewFileSet()
 	var files []*ast.File
 	sources := map[int][]byte{}
@@ -64,6 +80,7 @@ func instrument(args []string) (map[int][]byte, error) {
 		}
 		file, err := parser.ParseFile(fset, args[i], src, parser.SkipObjectResolution)
 		if err != nil {
+			debugSkip(pkg, err)
 			return nil, nil // Let the compiler diagnose invalid source.
 		}
 		files = append(files, file)
@@ -88,10 +105,21 @@ func instrument(args []string) (map[int][]byte, error) {
 		Scopes: map[ast.Node]*types.Scope{},
 		Types:  map[ast.Expr]types.TypeAndValue{},
 	}
-	if _, err := conf.Check(pkg, fset, files, info); err != nil {
+	checked, err := conf.Check(pkg, fset, files, info)
+	if err != nil {
+		debugSkip(pkg, err)
 		return nil, nil // Never instrument a partially resolved expression.
 	}
-	changes := map[int][]byte{}
+	for _, imp := range checked.Imports() {
+		if imp.Path() == assertPath {
+			for _, name := range []string{"Recorder", "Capture", "CaptureAddress"} {
+				if imp.Scope().Lookup(name) == nil {
+					return nil, fmt.Errorf("incompatible %s (missing %s); use matching versions of assert and gopwt", assertPath, name)
+				}
+			}
+		}
+	}
+	changes = map[int][]byte{}
 	for i, src := range sources {
 		file := files[i-start]
 		if out := rewrite(fset.File(file.Pos()), file, info, src); out != nil {
@@ -99,4 +127,10 @@ func instrument(args []string) (map[int][]byte, error) {
 		}
 	}
 	return changes, nil
+}
+
+func debugSkip(pkg string, err error) {
+	if os.Getenv("GOPWT_DEBUG") != "" {
+		fmt.Fprintf(os.Stderr, "gopwt: skipping instrumentation of %s: %v\n", pkg, err)
+	}
 }

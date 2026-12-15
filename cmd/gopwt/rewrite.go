@@ -82,6 +82,7 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 			start: start, cursor: file.Offset(call.Fun.End()),
 			name: "&" + id, qualifier: qualifier,
 		}
+		e.findEffects(call.Args[1:])
 		e.comparison(call.Args[1])
 		e.capture(call.Args[1])
 		fmt.Fprintf(&out, "%s.Start(%q,%q)", id, string(src[start:end]), loc)
@@ -118,7 +119,12 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 	})
 	var out bytes.Buffer
 	fmt.Fprintf(&out, "//line %s:1\n", file.Name())
+	// A UTF-8 BOM is only valid at byte zero. Drop it after calculating
+	// offsets against the original source, before copying the first span.
 	cursor := 0
+	if bytes.HasPrefix(src, []byte("\xef\xbb\xbf")) {
+		cursor = 3
+	}
 	for _, edit := range edits {
 		out.Write(src[cursor:edit.start])
 		out.WriteString(edit.text)

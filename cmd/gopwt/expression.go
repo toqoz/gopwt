@@ -22,6 +22,7 @@ type expression struct {
 	name, qualifier string
 	setup, out      bytes.Buffer
 	conditional     bool
+	lastEffect      token.Pos
 	got, want       ast.Expr
 }
 
@@ -79,16 +80,14 @@ func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue) {
 		case constant.Int:
 			repr = v.ExactString()
 		case constant.Float:
-			// Value.String rounds to a short display form, which can hide
-			// the difference between two nearby floating point constants.
 			f, _ := constant.Float64Val(v)
-			repr = strconv.FormatFloat(f, 'g', -1, 64)
-			if types.Identical(tv.Type, types.Typ[types.UntypedFloat]) {
-				if lit, ok := expr.(*ast.BasicLit); ok {
-					repr = lit.Value
-				} else if !constant.Compare(constant.MakeFromLiteral(repr, token.FLOAT, 0), token.EQL, v) {
-					repr = v.ExactString()
-				}
+			bits := 64
+			if b, ok := tv.Type.Underlying().(*types.Basic); ok && b.Kind() == types.Float32 {
+				bits = 32
+			}
+			repr = strconv.FormatFloat(f, 'g', -1, bits)
+			if lit, ok := expr.(*ast.BasicLit); ok && types.Identical(tv.Type, types.Typ[types.UntypedFloat]) {
+				repr = lit.Value
 			}
 		default:
 			repr = v.String()
@@ -112,13 +111,57 @@ func (e *expression) writeUntil(p token.Pos) {
 	e.cursor = end
 }
 
+// Calls, receives and short-circuit operations have lexical ordering in
+// Go. Ordinary reads do not. Turning the read of n in n == inc() into
+// Capture(n) would force it to happen before inc(). Leave such reads alone.
+func (e *expression) findEffects(args []ast.Expr) {
+	for _, arg := range args {
+		ast.Inspect(arg, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if e.info.Types[x.Fun].IsType() {
+					return true
+				}
+				if id, ok := x.Fun.(*ast.Ident); ok && e.info.Types[id].IsBuiltin() && (id.Name == "len" || id.Name == "cap") {
+					return true
+				}
+				e.lastEffect = max(e.lastEffect, x.Lparen)
+			case *ast.UnaryExpr:
+				if x.Op == token.ARROW {
+					e.lastEffect = max(e.lastEffect, x.OpPos)
+				}
+			}
+			return true
+		})
+	}
+}
+
+// Results of already ordered operations can be recorded before the next
+// call. This includes sums like next()+next(), but not n+next().
+func (e *expression) ordered(expr ast.Expr) bool {
+	if e.info.Types[expr].Value != nil || e.info.Types[expr].IsNil() {
+		return true
+	}
+	switch x := ast.Unparen(expr).(type) {
+	case *ast.CallExpr:
+		return !e.info.Types[x.Fun].IsType() && !e.info.Types[x.Fun].IsBuiltin()
+	case *ast.BinaryExpr:
+		return x.Op == token.LAND || x.Op == token.LOR || e.ordered(x.X) && e.ordered(x.Y)
+	case *ast.UnaryExpr:
+		return x.Op == token.ARROW || x.Op != token.AND && e.ordered(x.X)
+	}
+	return false
+}
+
 func (e *expression) capture(expr ast.Expr) {
 	if expr == nil {
 		return
 	}
 	expr = ast.Unparen(expr)
 	tv := e.info.Types[expr]
-	if !tv.IsValue() {
+	if !tv.IsValue() || expr.End() <= e.lastEffect && !e.ordered(expr) {
 		return
 	}
 	switch tv.Type.(type) {
@@ -153,7 +196,11 @@ func (e *expression) capture(expr ast.Expr) {
 	}
 	if wrap {
 		e.writeUntil(expr.Pos())
-		fmt.Fprintf(&e.out, "%sCapture%s(%s,%d,", e.qualifier, typeArg, e.name, e.pos(expr))
+		helper := "Capture"
+		if x, ok := expr.(*ast.UnaryExpr); ok && x.Op == token.AND {
+			helper = "CaptureAddress"
+		}
+		fmt.Fprintf(&e.out, "%s%s%s(%s,%d,", e.qualifier, helper, typeArg, e.name, e.pos(expr))
 	}
 	e.children(expr)
 	if wrap {
@@ -165,11 +212,17 @@ func (e *expression) capture(expr ast.Expr) {
 func (e *expression) children(expr ast.Expr) {
 	switch x := expr.(type) {
 	case *ast.BinaryExpr:
-		e.capture(x.X)
-		prev := e.conditional
-		if x.Op == token.LAND || x.Op == token.LOR {
-			e.conditional = true
+		if x.Op != token.LAND && x.Op != token.LOR {
+			e.capture(x.X)
+			e.capture(x.Y)
+			return
 		}
+		// The left operand must be evaluated before the right one.
+		prev, last := e.conditional, e.lastEffect
+		e.lastEffect = token.NoPos
+		e.findEffects([]ast.Expr{x.X})
+		e.capture(x.X)
+		e.lastEffect, e.conditional = last, true
 		e.capture(x.Y)
 		e.conditional = prev
 	case *ast.UnaryExpr:
@@ -177,21 +230,21 @@ func (e *expression) children(expr ast.Expr) {
 			e.capture(x.X)
 			return
 		}
-		// Capture the actual address, never the address of a copy.
-		operand := ast.Unparen(x.X)
-		e.writeUntil(x.Pos())
-		fmt.Fprintf(&e.out, "%sCaptureAddress(%s,%d,", e.qualifier, e.name, e.pos(operand))
-		switch operand.(type) {
-		case *ast.IndexExpr, *ast.CompositeLit, *ast.StarExpr:
+		// Do not turn an address computation into a load.
+		switch operand := ast.Unparen(x.X).(type) {
+		case *ast.IndexExpr:
+			e.capture(operand.Index)
+		case *ast.CompositeLit:
 			e.children(operand)
 		}
-		e.writeUntil(x.End())
-		e.out.WriteByte(')')
 	case *ast.StarExpr:
 		e.capture(x.X)
 	case *ast.SelectorExpr:
-		// Qualified package names are not values.
-		e.capture(x.X)
+		// Copying a struct to observe s.field reads unrelated fields.
+		// Reading just the selected field can be safe concurrently.
+		if !e.info.Types[x.X].Addressable() {
+			e.capture(x.X)
+		}
 	case *ast.CallExpr:
 		// Leave callees and implicit pointer receivers intact. unsafe
 		// intrinsics can require an exact selector or conversion as input.
@@ -230,10 +283,8 @@ func (e *expression) container(x ast.Expr) {
 	_, array := tv.Type.Underlying().(*types.Array)
 	_, param := types.Unalias(tv.Type).(*types.TypeParam)
 	if (array || param) && tv.Addressable() {
-		e.writeUntil(x.Pos())
-		fmt.Fprintf(&e.out, "(*%sCaptureAddress(%s,%d,&", e.qualifier, e.name, e.pos(x))
-		e.writeUntil(x.End())
-		e.out.WriteString("))")
+		// An indexed array need only read one element. Keep slices of
+		// arrays addressable and never observe the rest of the array.
 		return
 	}
 	e.capture(x)
@@ -255,10 +306,21 @@ func (e *expression) typeArgument(expr ast.Expr) string {
 		return ""
 	}
 	scope := e.scope.Innermost(expr.Pos())
-	if scope != nil {
-		_, obj := scope.LookupParent(name, expr.Pos())
-		if tn, ok := obj.(*types.TypeName); ok && types.Identical(tn.Type(), t) {
-			return "[" + name + "]"
+	if scope == nil {
+		return ""
+	}
+	_, obj := scope.LookupParent(name, expr.Pos())
+	if tn, ok := obj.(*types.TypeName); ok && types.Identical(tn.Type(), t) {
+		return "[" + name + "]"
+	}
+	// Use the file's actual import alias, unless it is shadowed here.
+	named, ok := t.(*types.Named)
+	if ok && named.Obj().Exported() && named.TypeArgs().Len() == 0 {
+		for _, alias := range e.scope.Names() {
+			_, obj := scope.LookupParent(alias, expr.Pos())
+			if pkg, ok := obj.(*types.PkgName); ok && pkg.Imported() == named.Obj().Pkg() {
+				return "[" + alias + "." + name + "]"
+			}
 		}
 	}
 	return ""

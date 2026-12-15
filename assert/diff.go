@@ -2,6 +2,7 @@ package assert
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,8 @@ import (
 
 func formatValueForDiff(a interface{}) string {
 	switch v := a.(type) {
+	case address:
+		return v.GoString()
 	case string:
 		return v
 	case constantValue:
@@ -19,12 +22,21 @@ func formatValueForDiff(a interface{}) string {
 		}
 		return v.repr
 	}
+	// pp prints floats with six decimal places. Preserve enough digits
+	// to distinguish adjacent representable values, including named types.
+	v := reflect.ValueOf(a)
+	if v.Kind() == reflect.Float32 || v.Kind() == reflect.Float64 {
+		return strconv.FormatFloat(v.Float(), 'g', -1, v.Type().Bits())
+	}
 	printer := pp.New()
 	printer.SetColoringEnabled(false)
 	return printer.Sprint(a)
 }
 
 func typeName(v any) string {
+	if a, ok := v.(address); ok {
+		v = a.ptr
+	}
 	if c, ok := v.(constantValue); ok {
 		return c.typ
 	}
