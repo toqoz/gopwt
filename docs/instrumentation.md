@@ -216,3 +216,28 @@ and exercise the generated code in the [sample tests](../cmd/gopwt/testdata/samp
 and instrumented builds, including call traces and recovered panics. It
 also checks the failure reports. A test can fail in both builds yet execute
 different calls or display the wrong operands.
+
+## Differential testing
+
+From the repository root, run [difftest.py](../difftest.py) with Python 3.
+It uses only the standard library. CI runs seed 1 on each supported Go
+version on Linux. Each seed exercises 189 fixed cases and, by default,
+300 generated cases. The script compares subtest results, call traces,
+recorded state and recovered panics between `go test` and
+`go tool gopwt test`. The generated assertions can fail on purpose.
+The script succeeds only if the observations match and the instrumented
+run produces diagrams.
+
+```sh
+python3 difftest.py
+python3 difftest.py --seeds 1-20
+python3 difftest.py --seed 7 -- -race
+python3 difftest.py --seed 7 -- '-gcflags=all=-N -l'
+```
+
+To investigate a difference, rerun the same seed and flags with `--keep`
+and inspect the file printed by the script. Use `--count 0` for just the
+fixed cases. Keep the subtest helper when reducing a failure. An immediately
+invoked closure can change the compiler's choice of when to copy a value.
+For example, the interface comparison regression disappeared in that
+layout. Add a small reproducer to the sample tests once you isolate a case.

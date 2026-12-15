@@ -1,3 +1,4 @@
 *.test
 *.out
 /gopwt
+/_difftest-*/
