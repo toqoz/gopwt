@@ -169,6 +169,15 @@ assert.OK(t, n/v == want)
 
 If `next` changes `n`, choosing an order can change the result.
 
+The return type of a call can also affect which values are available.
+With `x, y := byte(3), byte(2)`, consider `assert.OK(t, x+y == update())`.
+If `update` returns `byte(4)` as a `byte`, the report includes both inputs,
+their sum and the return value. If it returns the same value as `any`, the
+report still compares 5 and 4, but omits the individual inputs. The
+[interface conversion](instrumentation.md#comparisons-with-an-interface)
+must apply to the sum. This example assumes `update` leaves both inputs
+unchanged.
+
 Another example is `assert.OK(t, fmt.Sprintf(format, args()...) == "5")`.
 Here the diagram can show the slice returned by `args()` and the formatted
 string while omitting `format`. The wrapper keeps the slice expansion intact

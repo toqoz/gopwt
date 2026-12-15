@@ -94,6 +94,11 @@ func TestArithmetic(t *testing.T) {
 	a.OK(t, mask+inc() == count(7))
 	a.OK(t, (n+next())&7 == want)
 	a.OK(t, (n+next())/2 == want)
+	x, y := byte(3), byte(2)
+	update := func() byte { return 4 }
+	boxed := func() any { return byte(4) }
+	a.OK(t, x+y == update())
+	a.OK(t, x+y == boxed())
 }
 
 func TestArithmeticOrder(t *testing.T) {

@@ -116,3 +116,54 @@ func TestContextualBinding(t *testing.T) {
 	ready := true
 	assert.OK(t, ready, fmt.Sprint("bool"))
 }
+
+// Keep one writer per variable. Another closure or an address taken here
+// can change when the compiler copies the concrete operand.
+type triple struct{ a, b, c int }
+
+func TestInterfaceEqual(t *testing.T) {
+	v := triple{}
+	mk := func() any { v.a = 1; return triple{} }
+	assert.OK(t, v == mk())
+	fmt.Println("observed interface ==", t.Failed(), v.a)
+}
+
+func TestInterfaceNotEqual(t *testing.T) {
+	v := triple{}
+	mk := func() any { v.a = 1; return triple{} }
+	assert.OK(t, v != mk())
+	fmt.Println("observed interface !=", t.Failed(), v.a)
+}
+
+func TestInterfaceSum(t *testing.T) {
+	x, y := byte(3), byte(2)
+	mk := func() any { x, y = 9, 4; return byte(5) }
+	assert.OK(t, x+y == mk())
+	fmt.Println("observed interface sum", t.Failed(), x, y)
+}
+
+type marked interface{ mark() }
+
+func (triple) mark() {}
+
+func checkInterface[T interface {
+	comparable
+	marked
+}](t *testing.T, changed T) {
+	var v, zero T
+	mk := func() marked { v = changed; return zero }
+	assert.OK(t, v == mk())
+}
+
+func TestInterfaceGeneric(t *testing.T) {
+	checkInterface(t, triple{a: 1})
+	fmt.Println("observed generic interface", t.Failed())
+}
+
+func TestInterfaceShadow(t *testing.T) {
+	v := triple{}
+	mk := func() any { v.a = 1; return triple{} }
+	any := 1 // The original result type cannot be named here.
+	assert.OK(t, v == mk())
+	fmt.Println("observed shadowed interface", t.Failed(), any)
+}

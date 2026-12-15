@@ -86,16 +86,16 @@ func TestToolExec(t *testing.T) {
 
 	observations := func(binary string) []string {
 		var values []string
-		// TestArithmetic fails deliberately so either valid outcome of
-		// TestArithmeticOrder can be compared without assuming a read order.
-		for line := range strings.SplitSeq(run(binary, 1, "-run=^Test(Order|Trace|Arithmetic|ArithmeticOrder)$"), "\n") {
+		// TestArithmetic fails deliberately. Compare the other results with
+		// plain Go without assuming a particular order for ordinary reads.
+		for line := range strings.SplitSeq(run(binary, 1, "-run=^Test(Order|Trace|Arithmetic|ArithmeticOrder|Interface.*)$"), "\n") {
 			if strings.HasPrefix(line, "observed ") {
 				values = append(values, line)
 			}
 		}
 		return values
 	}
-	if normal, powered := observations("go"), observations(exe); len(normal) != 14 || !slices.Equal(normal, powered) {
+	if normal, powered := observations("go"), observations(exe); len(normal) != 19 || !slices.Equal(normal, powered) {
 		t.Fatalf("plain results %v changed to %v", normal, powered)
 	}
 

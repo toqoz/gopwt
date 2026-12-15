@@ -69,6 +69,8 @@ func testCommonReports(t *testing.T, out string) {
 		{"a.OK(t, mask+inc() == count(7))", 5, "-7\n        +5"},
 		{"a.OK(t, (n+next())&7 == want)", 6, "-9\n        +5"},
 		{"a.OK(t, (n+next())/2 == want)", 6, "-9\n        +2"},
+		{"a.OK(t, x+y == update())", 5, "-4\n        +5"},
+		{"a.OK(t, x+y == boxed())", 3, "-4\n        +5"},
 	} {
 		body := reports[tc.call]
 		marks, _, _ := strings.Cut(body, "\n")

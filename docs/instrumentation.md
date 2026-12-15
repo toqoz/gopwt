@@ -111,6 +111,27 @@ are independent of the surrounding expression. It retains calls, indexing
 and conversions as units. For example, it keeps `n/next()` together because
 the divisor might be zero.
 
+### Comparisons with an interface
+
+In `v == mk()` and `v != mk()`, suppose `v` is a struct and `mk` returns
+`any`. If `mk` changes `v`, saving a struct and converting it to `any` later
+can change which value the comparison sees. The wrapper keeps the conversion
+in the same assignment as the call. With recorder calls omitted, it emits
+the equivalent of
+
+```go
+var left any
+test, left, right := t, v, mk()
+assert.OK(test, left == right)
+```
+
+The destination is the interface type from the comparison. The same rule
+applies to a value of a type parameter, even though its constraint is also
+an interface. If the destination type is hidden at the call site, the
+wrapper keeps the original comparison and can omit the left operand.
+The [regression tests](../cmd/gopwt/testdata/sample/plan_test.go) compare
+outcomes with plain Go because the read order can depend on build flags.
+
 ### Which comparisons get a diff
 
 gopwt recognizes `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal` and

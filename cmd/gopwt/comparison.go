@@ -39,15 +39,16 @@ func (p *planner) binding(call *ast.CallExpr, root *observation, header bool) bi
 		return fallback
 	}
 	needed := false
-	for _, o := range root.children {
+	for i, o := range root.children {
 		if o.mode == constantValue {
 			continue
 		}
-		// Keep untyped shifts and contextual booleans with their destination.
-		if o.mode == pending && p.needsContext(o.expr) {
-			o.typeArg = p.typeName(p.info.TypeOf(o.expr), o.expr.Pos())
-			if o.typeArg == "" {
-				return fallback
+		if o.mode == pending {
+			if t := p.comparisonTarget(o.expr, root.children[1-i].expr); t != nil {
+				o.typeArg = p.typeName(t, o.expr.Pos())
+				if o.typeArg == "" {
+					return fallback
+				}
 			}
 		}
 		if o.mode == descend {
@@ -63,10 +64,33 @@ func (p *planner) binding(call *ast.CallExpr, root *observation, header bool) bi
 	return bindOperands
 }
 
+// In v == mkInterface(), converting a saved concrete value after the call
+// can copy a different v. Keep the conversion in the simultaneous assignment.
+func (p *planner) comparisonTarget(expr, other ast.Expr) types.Type {
+	t := p.info.TypeOf(expr)
+	if dst := p.info.TypeOf(other); isValueInterface(dst) && !isValueInterface(t) {
+		return dst
+	}
+	if p.needsContext(expr) {
+		return t // untyped shift or contextual boolean
+	}
+	return nil
+}
+
+// A type parameter has an interface constraint, but its value may be concrete.
+func isValueInterface(t types.Type) bool {
+	_, param := types.Unalias(t).(*types.TypeParam)
+	return !param && types.IsInterface(t)
+}
+
 // For n + next() == want, bind n, next() and want together. Rebuild
 // only integer operations that cannot panic and need no contextual typing.
 // Keep calls, indexing, conversions and other expressions as whole operands.
 func (p *planner) splitInteger(o *observation) bool {
+	// A typed binding must convert the entire operand in the assignment.
+	if o.typeArg != "" {
+		return false
+	}
 	x, ok := o.expr.(*ast.BinaryExpr)
 	if !ok || len(o.children) != 2 || o.mode == constantValue || p.mayPanic(x) {
 		return false
