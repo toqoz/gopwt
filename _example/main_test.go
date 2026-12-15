@@ -2,21 +2,17 @@ package main
 
 import (
 	"database/sql"
-	"flag"
 	"fmt"
-	"os"
 	"reflect"
 	"sync"
 	"testing"
 
-	"github.com/ToQoz/gopwt"
 	"github.com/ToQoz/gopwt/assert"
 )
 
-func TestMain(m *testing.M) {
-	flag.Parse()
-	gopwt.Empower() // magic happens
-	os.Exit(m.Run())
+func TestSum(t *testing.T) {
+	a, b, want := 1, 3, 5
+	assert.OK(t, a+b == want, "total price")
 }
 
 func TestWithMessage(t *testing.T) {

@@ -13,16 +13,15 @@ lint: lint-deps
 	test ! -s .golint.txt
 
 # test
-test-deps:
-	which dep || curl https://raw.githubusercontent.com/golang/dep/master/install.sh | sh
-test: test-deps
+test:
 	go test $(VERBOSE_FLAG) $(TESTPKG)
 test-integration: test
-	cd _integrationtest && ./test.sh
+	./_integrationtest/test.sh
 
 # run example
 example:
-	go test ./_example
+	go build -o ./gopwt ./cmd/gopwt
+	go test -toolexec="$(CURDIR)/gopwt" ./_example
 # generate
 gen-readme:
 	_misc/gen-readme.bash
