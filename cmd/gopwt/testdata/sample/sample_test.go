@@ -117,3 +117,38 @@ func TestStatements(t *testing.T) {
 	defer check.OK(t, n == 705)
 	n++
 }
+
+func TestRecover(t *testing.T) {
+	defer func() {
+		if check.OK(t, recover() != nil); true {
+		}
+	}()
+	panic("recover me")
+}
+
+func checkArray[T ~[2]int](t *testing.T, a T) {
+	mutate := func(s []int) int { s[0]++; return s[0] }
+	check.OK(t, mutate(a[:]) == 1)
+	check.OK(t, a[0] == 1)
+}
+
+func TestGenericArray(t *testing.T) {
+	checkArray(t, [2]int{})
+}
+
+func TestParentheses(t *testing.T) {
+	(check.OK)(t, 1 == 810)
+	(check.OK(t, 1 == 811))
+}
+
+func TestContext(t *testing.T) {
+	var mask count = 2
+	shift := uint(63)
+	check.OK(t, 1<<shift == mask)
+	var named flag = false
+	check.OK(t, (mask > 0) == named)
+	live := true
+	check.OK(t, live && false)
+	check.OK(t, !live && true)
+	check.OK(t, 1.000001 == 1.000002)
+}

@@ -7,21 +7,26 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"sort"
+	"strings"
 )
 
+type edit struct {
+	start, end int
+	text       string
+}
+
 // rewrite edits byte ranges in the original file. The AST is read-only.
-// A fresh recorder belongs to each evaluation, even in loops and defers.
 func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []byte {
 	name := "__gopwt"
 	for bytes.Contains(src, []byte(name)) || info.Scopes[root].Parent().Lookup(name+"Pkg") != nil {
 		name += "_"
 	}
-	var out bytes.Buffer
-	cursor := 0
+	var edits []edit
 	dot := false
 	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
 		var call *ast.CallExpr
-		header, delayed := false, false
+		delayed, header := false, false
 		switch s := n.(type) {
 		case *ast.GoStmt:
 			call, delayed = s.Call, true
@@ -29,9 +34,6 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 			call, delayed = s.Call, true
 		case *ast.ExprStmt:
 			call, _ = ast.Unparen(s.X).(*ast.CallExpr)
-			if call == nil || s.X != call {
-				return true
-			}
 			switch stack[len(stack)-1].(type) {
 			case *ast.BlockStmt, *ast.CaseClause, *ast.CommClause, *ast.LabeledStmt:
 			default:
@@ -40,74 +42,108 @@ func rewrite(file *token.File, root *ast.File, info *types.Info, src []byte) []b
 		default:
 			return true
 		}
-		if len(call.Args) < 2 {
+		if call == nil || len(call.Args) < 2 {
 			return true
 		}
-		fn := function(info, call.Fun)
+		fun := ast.Unparen(call.Fun)
+		fn := function(info, fun)
 		if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != assertPath ||
 			(fn.Name() != "OK" && fn.Name() != "Require") {
 			return true
 		}
 		qualifier := name + "Pkg."
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+		if sel, ok := fun.(*ast.SelectorExpr); ok {
 			qualifier = sel.X.(*ast.Ident).Name + "."
 		} else {
 			dot = true
 		}
 
 		start, end := file.Offset(call.Pos()), file.Offset(call.End())
-		e := expression{file: file, info: info, src: src, start: start, cursor: file.Offset(call.Fun.End()), name: name, qualifier: qualifier}
+		id := name
+		var out strings.Builder
+		if header {
+			// Headers only allow a simple statement. Declare storage in the
+			// enclosing function, keeping recover() in its original frame.
+			id += fmt.Sprint(start)
+			at := file.Offset(enclosingBody(stack).Lbrace) + 1
+			edits = append(edits, edit{at, at, fmt.Sprintf("var %s %sRecorder;", id, qualifier)})
+		} else {
+			// A go or defer statement needs fresh storage each time around a loop.
+			fmt.Fprintf(&out, "{var %s %sRecorder;", id, qualifier)
+		}
+		loc := ""
+		if delayed {
+			// Evaluate the receiver and arguments in the calling goroutine.
+			out.Write(src[file.Offset(n.Pos()):start])
+			loc = fmt.Sprintf("%s:%d", filepath.Base(file.Name()), file.Line(n.Pos()))
+		}
+		e := expression{
+			file: file, info: info, scope: info.Scopes[root], src: src,
+			start: start, cursor: file.Offset(call.Fun.End()),
+			name: "&" + id, qualifier: qualifier,
+		}
 		e.comparison(call.Args[1])
 		e.capture(call.Args[1])
-		out.Write(src[cursor:file.Offset(n.Pos())])
-		// Only a simple statement fits in an if, switch or for header.
-		if header {
-			out.WriteString("func()")
-		}
-		fmt.Fprintf(&out, "{%s:=%sNewRecorder(%q);", name, qualifier, string(src[start:end]))
-		if delayed {
-			// The call stack at reporting time no longer identifies the statement.
-			fmt.Fprintf(&out, "%s.Location=%q;", name, fmt.Sprintf("%s:%d", filepath.Base(file.Name()), file.Line(n.Pos())))
-		}
+		fmt.Fprintf(&out, "%s.Start(%q,%q)", id, string(src[start:end]), loc)
 		out.Write(e.setup.Bytes())
-		// Keep go/defer immediately before the final call so t, the condition,
-		// and variadic messages are evaluated now, in the calling goroutine.
-		out.Write(src[file.Offset(n.Pos()):start])
-		fmt.Fprintf(&out, "%s.%s", name, fn.Name())
+		fmt.Fprintf(&out, ".%s", fn.Name())
 		out.Write(e.out.Bytes())
 		out.Write(src[e.cursor:end])
-		out.WriteByte('}')
-		if header {
-			out.WriteString("()")
+		if !header {
+			out.WriteByte('}')
 		}
-		cursor = end
+		// Preserve line numbers even for a parenthesized statement split across lines.
+		before, after := file.Offset(n.Pos()), file.Offset(n.End())
+		if !delayed {
+			pad := bytes.Count(src[before:start], []byte("\n")) + bytes.Count(src[end:after], []byte("\n"))
+			out.WriteString(strings.Repeat("\n", pad))
+		}
+		edits = append(edits, edit{before, after, out.String()})
 		return false
 	})
-	if cursor == 0 {
+	if len(edits) == 0 {
 		return nil
 	}
-	out.Write(src[cursor:])
-	var result bytes.Buffer
-	fmt.Fprintf(&result, "//line %s:1\n", file.Name())
 	if dot {
-		// An unqualified Capture or NewRecorder may resolve to a local
-		// declaration. Give generated code its own file-scoped import and
-		// keep the original dot import used even if we replaced every call.
+		// Generated helpers must not resolve to locals in dot-importing files.
 		at := file.Offset(root.Name.End())
-		result.Write(out.Next(at))
-		fmt.Fprintf(&result, ";import %sPkg %q", name, assertPath)
+		edits = append(edits, edit{at, at, fmt.Sprintf(";import %sPkg %q", name, assertPath)})
+		edits = append(edits, edit{len(src), len(src), "\nvar _ = OK\n"})
 	}
-	result.Write(out.Bytes())
-	if dot {
-		result.WriteString("\nvar _ = OK\n")
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].start == edits[j].start {
+			return edits[i].end < edits[j].end
+		}
+		return edits[i].start < edits[j].start
+	})
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "//line %s:1\n", file.Name())
+	cursor := 0
+	for _, edit := range edits {
+		out.Write(src[cursor:edit.start])
+		out.WriteString(edit.text)
+		cursor = edit.end
 	}
-	return result.Bytes()
+	out.Write(src[cursor:])
+	return out.Bytes()
+}
+
+func enclosingBody(stack []ast.Node) *ast.BlockStmt {
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch f := stack[i].(type) {
+		case *ast.FuncDecl:
+			return f.Body
+		case *ast.FuncLit:
+			return f.Body
+		}
+	}
+	panic("statement outside function")
 }
 
 // function resolves package functions, excluding methods and shadowed imports.
 func function(info *types.Info, expr ast.Expr) *types.Func {
 	var id *ast.Ident
-	switch x := expr.(type) {
+	switch x := ast.Unparen(expr).(type) {
 	case *ast.Ident:
 		id = x
 	case *ast.SelectorExpr:

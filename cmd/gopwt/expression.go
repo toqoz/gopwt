@@ -16,6 +16,7 @@ import (
 type expression struct {
 	file            *token.File
 	info            *types.Info
+	scope           *types.Scope
 	src             []byte
 	start, cursor   int
 	name, qualifier string
@@ -59,7 +60,7 @@ func (e *expression) comparison(expr ast.Expr) {
 		s := string(e.src[e.file.Offset(x.Pos()):e.file.Offset(x.End())])
 		return strings.ReplaceAll(s, "\n", "\\n")
 	}
-	fmt.Fprintf(&e.setup, "%s.Compare(%d,%q,%d,%q);", e.name, e.pos(e.got), label(e.got), e.pos(e.want), label(e.want))
+	fmt.Fprintf(&e.setup, ".Compare(%d,%q,%d,%q)", e.pos(e.got), label(e.got), e.pos(e.want), label(e.want))
 	e.got, e.want = ast.Unparen(e.got), ast.Unparen(e.want)
 }
 
@@ -77,6 +78,18 @@ func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue) {
 			repr = strconv.Quote(constant.StringVal(v))
 		case constant.Int:
 			repr = v.ExactString()
+		case constant.Float:
+			// Value.String rounds to a short display form, which can hide
+			// the difference between two nearby floating point constants.
+			f, _ := constant.Float64Val(v)
+			repr = strconv.FormatFloat(f, 'g', -1, 64)
+			if types.Identical(tv.Type, types.Typ[types.UntypedFloat]) {
+				if lit, ok := expr.(*ast.BasicLit); ok {
+					repr = lit.Value
+				} else if !constant.Compare(constant.MakeFromLiteral(repr, token.FLOAT, 0), token.EQL, v) {
+					repr = v.ExactString()
+				}
+			}
 		default:
 			repr = v.String()
 		}
@@ -87,9 +100,9 @@ func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue) {
 		if expr != e.got && expr != e.want {
 			return
 		}
-		fmt.Fprintf(&e.setup, "%s.Literal(%d,%q,%q);", e.name, e.pos(expr), typ, repr)
+		fmt.Fprintf(&e.setup, ".Literal(%d,%q,%q)", e.pos(expr), typ, repr)
 	} else {
-		fmt.Fprintf(&e.setup, "%s.Constant(%d,%q,%q);", e.name, e.pos(expr), typ, repr)
+		fmt.Fprintf(&e.setup, ".Constant(%d,%q,%q)", e.pos(expr), typ, repr)
 	}
 }
 
@@ -114,6 +127,15 @@ func (e *expression) capture(expr ast.Expr) {
 		return
 	}
 	if tv.Value != nil || tv.IsNil() {
+		// A boolean on a short-circuit path must be recorded at run time.
+		// Keep the constant subtree intact, including unevaluated operands.
+		if e.conditional && tv.Value != nil && types.Identical(types.Default(tv.Type), types.Typ[types.Bool]) {
+			e.writeUntil(expr.Pos())
+			fmt.Fprintf(&e.out, "%sCapture(%s,%d,", e.qualifier, e.name, e.pos(expr))
+			e.writeUntil(expr.End())
+			e.out.WriteByte(')')
+			return
+		}
 		e.constant(expr, tv)
 		// Constant len/cap/unsafe.Sizeof can have unevaluated operands.
 		if _, ok := expr.(*ast.BinaryExpr); !ok {
@@ -123,10 +145,15 @@ func (e *expression) capture(expr ast.Expr) {
 	// An elided composite literal such as the inner {x} in [][]int{{x}}
 	// is only valid inside its enclosing literal.
 	lit, composite := expr.(*ast.CompositeLit)
-	wrap := tv.Value == nil && (!composite || lit.Type != nil) && !e.needsContext(expr)
+	wrap := tv.Value == nil && (!composite || lit.Type != nil)
+	typeArg := ""
+	if wrap && e.needsContext(expr) {
+		typeArg = e.typeArgument(expr)
+		wrap = typeArg != ""
+	}
 	if wrap {
 		e.writeUntil(expr.Pos())
-		fmt.Fprintf(&e.out, "%sCapture(%s,%d,", e.qualifier, e.name, e.pos(expr))
+		fmt.Fprintf(&e.out, "%sCapture%s(%s,%d,", e.qualifier, typeArg, e.name, e.pos(expr))
 	}
 	e.children(expr)
 	if wrap {
@@ -148,14 +175,18 @@ func (e *expression) children(expr ast.Expr) {
 	case *ast.UnaryExpr:
 		if x.Op != token.AND {
 			e.capture(x.X)
-		} else if _, ok := ast.Unparen(x.X).(*ast.Ident); ok {
-			// Observe the original &x once. In particular never read p
-			// through &*p, which is valid even for nil p.
-			e.writeUntil(x.Pos())
-			fmt.Fprintf(&e.out, "%sCaptureAddress(%s,%d,", e.qualifier, e.name, e.pos(x.X))
-			e.writeUntil(x.End())
-			e.out.WriteByte(')')
+			return
 		}
+		// Capture the actual address, never the address of a copy.
+		operand := ast.Unparen(x.X)
+		e.writeUntil(x.Pos())
+		fmt.Fprintf(&e.out, "%sCaptureAddress(%s,%d,", e.qualifier, e.name, e.pos(operand))
+		switch operand.(type) {
+		case *ast.IndexExpr, *ast.CompositeLit, *ast.StarExpr:
+			e.children(operand)
+		}
+		e.writeUntil(x.End())
+		e.out.WriteByte(')')
 	case *ast.StarExpr:
 		e.capture(x.X)
 	case *ast.SelectorExpr:
@@ -196,7 +227,9 @@ func (e *expression) children(expr ast.Expr) {
 
 func (e *expression) container(x ast.Expr) {
 	tv := e.info.Types[x]
-	if _, array := tv.Type.Underlying().(*types.Array); array && tv.Addressable() {
+	_, array := tv.Type.Underlying().(*types.Array)
+	_, param := types.Unalias(tv.Type).(*types.TypeParam)
+	if (array || param) && tv.Addressable() {
 		e.writeUntil(x.Pos())
 		fmt.Fprintf(&e.out, "(*%sCaptureAddress(%s,%d,&", e.qualifier, e.name, e.pos(x))
 		e.writeUntil(x.End())
@@ -204,6 +237,31 @@ func (e *expression) container(x ast.Expr) {
 		return
 	}
 	e.capture(x)
+}
+
+// Use an explicit type argument only when the same type name is visible
+// at the call site. A local declaration may shadow even a predeclared type.
+func (e *expression) typeArgument(expr ast.Expr) string {
+	t := types.Default(e.info.TypeOf(expr))
+	var name string
+	switch v := t.(type) {
+	case *types.Basic:
+		name = v.Name()
+	case *types.Named:
+		name = v.Obj().Name()
+	case *types.TypeParam:
+		name = v.Obj().Name()
+	default:
+		return ""
+	}
+	scope := e.scope.Innermost(expr.Pos())
+	if scope != nil {
+		_, obj := scope.LookupParent(name, expr.Pos())
+		if tn, ok := obj.(*types.TypeName); ok && types.Identical(tn.Type(), t) {
+			return "[" + name + "]"
+		}
+	}
+	return ""
 }
 
 // Comparisons produce untyped booleans and a shifted constant can acquire

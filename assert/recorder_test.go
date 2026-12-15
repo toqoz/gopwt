@@ -10,7 +10,7 @@ func TestRecorder(t *testing.T) {
 	for _, v := range []string{"a", "b", "c"} {
 		t.Run(v, func(t *testing.T) {
 			t.Parallel()
-			r := recorder{source: source, got: -1, want: -1}
+			r := Recorder{source: source, got: -1, want: -1}
 			r.record(strings.Index(source, "want"), v)
 			r.record(strings.Index(source, "値"), 3)
 			r.record(strings.Index(source, "+"), 4)
@@ -33,7 +33,7 @@ func TestTerminalOutput(t *testing.T) {
 	for _, color := range []bool{true, false} {
 		t.Run(map[bool]string{true: "color", false: "plain"}[color], func(t *testing.T) {
 			t.Parallel()
-			r := recorder{source: "assert.OK(t, 価格 == 5, \"very long message\")"}
+			r := Recorder{source: "assert.OK(t, 価格 == 5, \"very long message\")"}
 			r.Compare(strings.Index(r.source, "価格"), "価格", strings.Index(r.source, "5"), "5")
 			r.record(r.got, 3)
 			r.Literal(r.want, "int", "5")

@@ -17,20 +17,28 @@ type posValuePair struct {
 	hidden bool
 }
 
-// recorder belongs to one evaluation of an assertion. Offsets count bytes in
+// Recorder belongs to one evaluation of an assertion. Offsets count bytes in
 // the original call, not hits. Short-circuited operands leave no record.
-type recorder struct {
-	Location          string
+type Recorder struct {
+	location          string
 	source            string
 	got, want         int
 	gotExpr, wantExpr string
 	values            []posValuePair
 }
 
+// Start resets the local Recorder for a single evaluation. Generated code
+// evaluates this receiver before it evaluates any of the original arguments.
+func (r *Recorder) Start(source, location string) *Recorder {
+	*r = Recorder{source: source, location: location, got: -1, want: -1}
+	return r
+}
+
 // Compare identifies the operands of == or reflect.DeepEqual.
-func (r *recorder) Compare(got int, gotExpr string, want int, wantExpr string) {
+func (r *Recorder) Compare(got int, gotExpr string, want int, wantExpr string) *Recorder {
 	r.got, r.gotExpr = got, gotExpr
 	r.want, r.wantExpr = want, wantExpr
+	return r
 }
 
 type constantValue struct{ typ, repr string }
@@ -38,34 +46,36 @@ type constantValue struct{ typ, repr string }
 func (c constantValue) GoString() string { return c.repr }
 
 // Constant records the compiler's representation without converting the operand.
-func (r *recorder) Constant(offset int, typ, repr string) {
+func (r *Recorder) Constant(offset int, typ, repr string) *Recorder {
 	r.record(offset, constantValue{typ, repr})
+	return r
 }
 
 // Literal keeps a literal for comparison without repeating it in the diagram.
-func (r *recorder) Literal(offset int, typ, repr string) {
+func (r *Recorder) Literal(offset int, typ, repr string) *Recorder {
 	r.values = append(r.values, posValuePair{pos: offset, value: constantValue{typ, repr}, hidden: true})
+	return r
 }
 
 // record saves a value without formatting it on the success path.
-func (r *recorder) record(offset int, value any) {
+func (r *Recorder) record(offset int, value any) {
 	r.values = append(r.values, posValuePair{pos: offset, value: value})
 }
 
 // OK reports a failed instrumented assertion.
-func (r *recorder) OK(t *testing.T, ok bool, messages ...string) {
+func (r *Recorder) OK(t *testing.T, ok bool, messages ...string) {
 	if !ok {
 		t.Helper()
 		header := "[FAIL Assertion]"
-		if r.Location != "" {
-			header += " " + r.Location
+		if r.location != "" {
+			header += " " + r.location
 		}
 		t.Error(header + "\n" + r.report(messages))
 	}
 }
 
 // Require preserves assert.Require's error followed by Skip.
-func (r *recorder) Require(t *testing.T, ok bool, messages ...string) {
+func (r *Recorder) Require(t *testing.T, ok bool, messages ...string) {
 	if !ok {
 		t.Helper()
 		r.OK(t, ok, messages...)
@@ -73,12 +83,12 @@ func (r *recorder) Require(t *testing.T, ok bool, messages ...string) {
 	}
 }
 
-func (r *recorder) report(messages []string) string {
+func (r *Recorder) report(messages []string) string {
 	width, _, _ := term.GetSize(int(os.Stdout.Fd()))
 	return r.render(messages, width, width > 0 && os.Getenv("NO_COLOR") == "")
 }
 
-func (r *recorder) render(messages []string, width int, color bool) string {
+func (r *Recorder) render(messages []string, width int, color bool) string {
 	sort.Slice(r.values, func(i, j int) bool { return r.values[i].pos < r.values[j].pos })
 	var out strings.Builder
 	var got, want *posValuePair

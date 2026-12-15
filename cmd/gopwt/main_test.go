@@ -47,6 +47,10 @@ func TestToolExec(t *testing.T) {
 	out := run(true, tool)
 	for _, s := range []string{
 		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
+		"--- PASS: TestRecover", "--- PASS: TestGenericArray", "--- [int] 810", "--- [int] 811",
+		"+++ [sample.count] 1<<shift", "+9223372036854775808", "+++ [sample.flag] (mask > 0)",
+		"live && false)\n                    |    |  |", "!live && true)\n                    ||    |\n",
+		"-1.000002\n        +1.000001",
 		"--- [int] 42", "+++ [int] *ptr", "[]int{80, 81, 82, 83}", "[]int{81, 82}",
 		"--- [int] 701", "--- [int] 702", "--- [int] 703", "--- [int] 704",
 		"[FAIL Assertion] sample_test.go:", "-705\n        +5", "Assertion messages:",

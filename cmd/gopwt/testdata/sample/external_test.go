@@ -15,7 +15,7 @@ func TestExternal(t *testing.T) {
 
 // The generated calls must not resolve to locals in a dot-importing file.
 func TestShadowing(t *testing.T) {
-	Capture, NewRecorder, CaptureAddress := 40, 1, 1
-	OK(t, Capture+NewRecorder+CaptureAddress == 42)
+	Capture, Recorder, CaptureAddress := 40, 1, 1
+	OK(t, Capture+Recorder+CaptureAddress == 42)
 	OK(t, &Capture == &Capture)
 }
