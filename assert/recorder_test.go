@@ -60,7 +60,7 @@ func TestAddressIsNotDereferenced(t *testing.T) {
 		t.Fatal("address changed")
 	}
 	got := r.render(nil, 0, false)
-	if strings.Contains(got, x.Secret) || !strings.Contains(got, "(*assert.data)(0x") {
+	if strings.Contains(got, x.Secret) || !strings.Contains(got, "-(*assert.data)(0x") || !strings.Contains(got, "+(*assert.data)(0x") {
 		t.Fatal(got)
 	}
 }

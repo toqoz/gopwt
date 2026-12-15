@@ -47,7 +47,11 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 	a := formatValueForDiff(want)
 	b := formatValueForDiff(got)
 
-	multiline := false
+	// Addresses are identifiers. A character diff of their hex digits
+	// would show incidental similarities that vary between executions.
+	_, wantAddress := want.(address)
+	_, gotAddress := got.(address)
+	multiline := wantAddress || gotAddress
 
 	diffs := charaDiff(a, b)
 	eql := "%s"
