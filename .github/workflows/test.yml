@@ -1,0 +1,43 @@
+name: Go
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        go: ['1.25.x', '1.26.x', '1.27.x']
+        include:
+          - os: macos-latest
+            go: '1.27.x'
+          - os: windows-latest
+            go: '1.27.x'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - name: Integration and vendoring
+        if: runner.os != 'Windows'
+        run: ./_integrationtest/test.sh
+      - name: Race detector with instrumentation
+        if: runner.os == 'Linux'
+        run: go tool gopwt test -race -cover -count=1 ./...
+      - name: Check formatting and generated examples
+        if: runner.os == 'Linux' && matrix.go == '1.27.x'
+        run: |
+          make lint gen-readme
+          git diff --exit-code README.md
