@@ -9,7 +9,7 @@ lint-deps:
 lint: lint-deps
 	go vet ./...
 	rm -f .golint.txt
-	golint ./... | grep -v 'internal.*exported\|translatedassert.*\(package comment\|exported\|underscores\)' | tee .golint.txt
+	golint ./... | tee .golint.txt
 	test ! -s .golint.txt
 
 # test
@@ -25,6 +25,4 @@ example:
 # generate
 gen-readme:
 	_misc/gen-readme.bash
-gen-op:
-	_misc/gen-op.bash
-gen: gen-op gen-readme
+gen: gen-readme

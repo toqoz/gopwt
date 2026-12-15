@@ -1,20 +1,10 @@
 package t_run
 
 import (
-	"flag"
-	"os"
-
-	"github.com/ToQoz/gopwt"
-	"github.com/ToQoz/gopwt/assert"
-
 	"testing"
-)
 
-func TestMain(m *testing.M) {
-	flag.Parse()
-	gopwt.Empower()
-	os.Exit(m.Run())
-}
+	"github.com/ToQoz/gopwt/assert"
+)
 
 func TestFoo(t *testing.T) {
 	t.Run("t-run", func(t *testing.T) {

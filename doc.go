@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package gopwt provides the legacy GOPATH entry point for power assertions.
+// Package gopwt provides power assertions for Go tests.
 //
-// In Go modules, import github.com/ToQoz/gopwt/assert in a test and run
-// go test -toolexec=gopwt. No TestMain is required.
+// Use [github.com/ToQoz/gopwt/assert] in tests and the gopwt command
+// from github.com/ToQoz/gopwt/cmd/gopwt with go test -toolexec=gopwt.
 package gopwt

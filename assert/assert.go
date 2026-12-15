@@ -1,3 +1,5 @@
+// Package assert checks Go expressions in tests. Run go test -toolexec=gopwt
+// to include intermediate values in failure reports.
 package assert
 
 import (

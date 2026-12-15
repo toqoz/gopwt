@@ -1,29 +1,28 @@
-package translatedassert
+package assert
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/k0kubun/pp/v3"
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-type diffType int
-
-func (t diffType) String() string {
-	switch t {
-	case diffTypeLine:
-		return "line"
-	case diffTypeChar:
-		return "char"
+func formatValueForDiff(a interface{}) string {
+	switch v := a.(type) {
+	case string:
+		return v
+	case constantValue:
+		if s, err := strconv.Unquote(v.repr); err == nil {
+			return s
+		}
+		return v.repr
 	}
-	panic("unexpected value")
+	printer := pp.New()
+	printer.SetColoringEnabled(false)
+	return printer.Sprint(a)
 }
-
-const (
-	diffTypeChar diffType = iota
-	diffTypeLine
-)
 
 func typeName(v any) string {
 	if c, ok := v.(constantValue); ok {
@@ -32,11 +31,11 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
-func diff(pa, pb posValuePair, color bool) (string, diffType) {
-	a := formatValueForDiff(pa.Value)
-	b := formatValueForDiff(pb.Value)
+func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
+	a := formatValueForDiff(want)
+	b := formatValueForDiff(got)
 
-	dtype := diffTypeChar
+	multiline := false
 
 	diffs := charaDiff(a, b)
 	eql := "%s"
@@ -54,7 +53,7 @@ func diff(pa, pb posValuePair, color bool) (string, diffType) {
 		if d.Type == diffmatchpatch.DiffInsert || d.Type == diffmatchpatch.DiffDelete {
 			// if diffs have a multiline chara-diff, use line-diff instead of it
 			if strings.Contains(strings.TrimSuffix(d.Text, "\n"), "\n") {
-				dtype = diffTypeLine
+				multiline = true
 				break
 			}
 		}
@@ -62,14 +61,14 @@ func diff(pa, pb posValuePair, color bool) (string, diffType) {
 	// Use a line diff if over 20% of the text changed.
 	changes := total[diffmatchpatch.DiffInsert] + total[diffmatchpatch.DiffDelete]
 	if float64(changes)/float64(changes+total[diffmatchpatch.DiffEqual]) > 0.2 {
-		dtype = diffTypeLine
+		multiline = true
 	}
 
 	ret := ""
-	ret += fmt.Sprintf("--- [%s] %s\n", typeName(pa.Value), pa.OriginalExpr)
-	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(pb.Value), pb.OriginalExpr)
+	ret += fmt.Sprintf("--- [%s] %s\n", typeName(want), wantExpr)
+	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(got), gotExpr)
 	ret += "@@ -1," + strconv.Itoa(strings.Count(a, "\n")+1) + " +1," + strconv.Itoa(strings.Count(b, "\n")+1) + "@@\n"
-	if dtype == diffTypeLine {
+	if multiline {
 		diffs = lineDiff(a, b)
 		eql = " %s"
 		ins = "+%s"
@@ -92,7 +91,7 @@ func diff(pa, pb posValuePair, color bool) (string, diffType) {
 		ret += fmt.Sprintf(format, d.Text)
 	}
 
-	return ret, dtype
+	return ret
 }
 
 func charaDiff(a, b string) []diffmatchpatch.Diff {

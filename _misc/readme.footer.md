@@ -16,8 +16,10 @@ messages without intermediate values. To enable the wrapper in a project
 shell, add `-toolexec=gopwt` to `GOFLAGS`. This also applies to other Go
 commands that accept the flag.
 
-When migrating, remove the call to `gopwt.Empower()` from `TestMain`. It is
-a no-op in module builds. Keep any setup specific to your tests.
+To migrate, remove `gopwt.Empower()` and the root `gopwt` import. Delete
+`TestMain` if it only launched gopwt. Keep any setup specific to your tests.
+Drop `-testdata` and `GOPWT_OFF`. Tests run in their usual package directory
+and use ordinary Go test data. Omit `-toolexec` to disable instrumentation.
 
 ## How it works
 
@@ -33,11 +35,14 @@ operand of `&&` or `||` produces no record. Values are formatted only on
 failure. Pointers, slices and maps keep their ordinary Go reference semantics.
 
 Instrumentation covers direct `assert.OK` and `assert.Require` statements in
-`*_test.go`. Indirect calls, `go`, `defer`, and control statement headers
-keep their plain behavior. Some operands, including context-dependent
-constants, are left alone to preserve typing and addressability. If the
-wrapper cannot parse or type-check a package, the original sources go to
-the compiler for normal diagnostics.
+`*_test.go`, including `go`, `defer` and control statement headers.
+Calls through function variables keep plain diagnostics. Some operands
+stay in their original context to preserve typing and addressability.
+If the wrapper cannot parse or type-check a package, the original sources
+go to the compiler for normal diagnostics.
+
+Set `GOPWT_DEBUG=1` to keep the temporary sources and print their location
+when the compiler runs. Use `go test -a` to force a rebuild if needed.
 
 ## Developing
 
