@@ -1,23 +1,25 @@
 package assert
 
 import (
-	"io/ioutil"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
-
-	_ "github.com/ToQoz/gopwt/translatedassert" // for go get github.com/ToQoz/gopwt/assert
 )
 
 type testingInterface interface {
+	Helper()
 	Error(args ...interface{})
 	Skip(args ...interface{})
 }
 
-// OK assert given bool is true.
-// This will be translate to `translatedassert.OK` by gopwt.
+// OK reports a test error if ok is false.
+// Run go test -toolexec=gopwt for intermediate values.
 func OK(t *testing.T, ok bool, messages ...string) {
-	_ok(t, ok, callerLine(1), messages...)
+	if !ok {
+		t.Helper()
+		_ok(t, ok, callerLine(1), messages...)
+	}
 }
 
 func _ok(t testingInterface, ok bool, callerLine string, messages ...string) {
@@ -25,10 +27,10 @@ func _ok(t testingInterface, ok bool, callerLine string, messages ...string) {
 		return
 	}
 
+	t.Helper()
 	msg := `[FAIL Assertion] ` + callerLine + `
 
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
+Run go test -toolexec=gopwt to show intermediate values.
 `
 
 	if len(messages) > 0 {
@@ -41,11 +43,12 @@ If you need more information, see http://github.com/ToQoz/gopwt
 	t.Error(msg)
 }
 
-// Require assert given bool is true.
-// The difference from OK is Require calls t.Skip after t.Error on fail.
-// This will be translate to `translatedassert.Require` by gopwt.
+// Require reports a test error and skips the rest of the test if ok is false.
 func Require(t *testing.T, ok bool, messages ...string) {
-	_require(t, ok, callerLine(1), messages...)
+	if !ok {
+		t.Helper()
+		_require(t, ok, callerLine(1), messages...)
+	}
 }
 
 func _require(t testingInterface, ok bool, callerLine string, messages ...string) {
@@ -53,20 +56,8 @@ func _require(t testingInterface, ok bool, callerLine string, messages ...string
 		return
 	}
 
-	msg := `[FAIL Assertion] ` + callerLine + `
-
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
-`
-
-	if len(messages) > 0 {
-		msg += "\nAssertionMessage:\n"
-		for _, m := range messages {
-			msg += "\t- " + m
-		}
-	}
-
-	t.Error(msg)
+	t.Helper()
+	_ok(t, ok, callerLine, messages...)
 	t.Skip("skip by gopwt/assert.Require")
 }
 
@@ -77,7 +68,7 @@ func callerLine(skip int) string {
 		return ""
 	}
 
-	b, err := ioutil.ReadFile(file)
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return ""
 	}

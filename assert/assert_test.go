@@ -12,6 +12,8 @@ type testingDummy struct {
 	skipCalledWith  []interface{}
 }
 
+func (t *testingDummy) Helper() {}
+
 func (t *testingDummy) Error(args ...interface{}) {
 	t.errorCalled = true
 	t.errorCalledWith = args
@@ -36,8 +38,7 @@ func TestOK(t *testing.T) {
 	}
 	errorArgs := []interface{}{`[FAIL Assertion] caller line
 
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
+Run go test -toolexec=gopwt to show intermediate values.
 `}
 	if !reflect.DeepEqual(td.errorCalledWith, errorArgs) {
 
@@ -54,8 +55,7 @@ func TestOKWithAssertionMessage(t *testing.T) {
 	}
 	expected := []interface{}{`[FAIL Assertion] caller line
 
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
+Run go test -toolexec=gopwt to show intermediate values.
 
 AssertionMessage:
 	- dummy message`}
@@ -82,8 +82,7 @@ func TestRequired(t *testing.T) {
 	}
 	expected := []interface{}{`[FAIL Assertion] caller line
 
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
+Run go test -toolexec=gopwt to show intermediate values.
 `}
 	if !reflect.DeepEqual(td.errorCalledWith, expected) {
 
@@ -109,8 +108,7 @@ func TestRequiredWithAssertionMessage(t *testing.T) {
 	}
 	errorArgs := []interface{}{`[FAIL Assertion] caller line
 
-Please call gopwt.Empower() in your TestMain(t *testing.M). It give you power.
-If you need more information, see http://github.com/ToQoz/gopwt
+Run go test -toolexec=gopwt to show intermediate values.
 
 AssertionMessage:
 	- dummy message`}
