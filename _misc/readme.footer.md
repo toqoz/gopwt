@@ -48,11 +48,29 @@ Instrumentation covers direct `assert.OK` and `assert.Require` statements in
 `*_test.go`, including `go`, `defer` and control statement headers.
 Calls through function variables keep plain diagnostics. Some operands
 stay in their original context to preserve typing and addressability.
-If the wrapper cannot parse or type-check a package, the original sources
-go to the compiler for normal diagnostics.
+For `s.field` and `array[i]`, gopwt does not copy the entire addressable
+struct or array. For `&x`, it records the address without reading `x`.
 
-Set `GOPWT_DEBUG=1` to keep the temporary sources and print their location
-when the compiler runs. Use `go test -a` to force a rebuild if needed.
+Go [leaves the order of some reads unspecified](https://go.dev/ref/spec#Order_of_evaluation).
+In `n == inc()-1`, if `inc` modifies `n`, recording `n` first could change the
+test result. gopwt skips reads like these, so the diagram may omit a value
+and the comparison may have no diff. Use separate statements to specify
+the order and see both values.
+
+```go
+before := n
+after := inc()
+assert.OK(t, before == after-1)
+```
+
+If the wrapper cannot parse or type-check a package, the original sources
+go to the compiler. An incompatible wrapper or assertion library produces
+a warning. If generated code fails to compile, gopwt warns and retries
+with the original sources. The original assertions still run.
+
+Set `GOPWT_DEBUG=1` to see why analysis skipped a package and keep
+temporary sources for inspection. Use `go tool gopwt test -a` to force
+recompilation if needed.
 
 ## Developing
 

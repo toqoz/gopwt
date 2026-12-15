@@ -12,7 +12,7 @@ Use Go 1.25 or later. From your module, register the compiler wrapper in
 wrapper and assertion library to the same revision.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/cmd/gopwt@0d00c3e7a927
+go get -tool github.com/ToQoz/gopwt/cmd/gopwt@f86f90b1282b
 ```
 
 Add this test to `main_test.go`, adjusting the package name if needed.
@@ -296,12 +296,11 @@ func TestSelectorExpr(t *testing.T) {
 ```
 
 ```text
-    main_test.go:151: [FAIL Assertion]
+    main_test.go:152: [FAIL Assertion]
         assert.OK(t, u.name == "no-name")
-                     | |    |
-                     | |    false
-                     | "gopwt"
-                     main.user{name:"gopwt"}
+                       |    |
+                       |    false
+                       "gopwt"
         --- [string] "no-name"
         +++ [string] u.name
         @@ -1,1 +1,1@@
@@ -465,16 +464,15 @@ func TestUnaryExpr(t *testing.T) {
         +1
     main_test.go:51: [FAIL Assertion]
         assert.OK(t, &a == &b)
-                     || |  ||
-                     || |  |"a"
-                     || |  (*string)(0x1)
-                     || false
-                     |"a"
+                     |  |  |
+                     |  |  (*string)(0x1)
+                     |  false
                      (*string)(0x2)
         --- [*string] &b
         +++ [*string] &a
         @@ -1,1 +1,1@@
-        &"a"
+        -(*string)(0x1)
+        +(*string)(0x2)
     main_test.go:58: [FAIL Assertion]
         assert.OK(t, <-ch == 0)
                      | |  |
@@ -577,18 +575,19 @@ bar` == "bar")
 
 ```go
 func TestPkgValue(t *testing.T) {
-	assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
+	want := fmt.Errorf("error")
+	assert.OK(t, sql.ErrNoRows == want)
 }
 ```
 
 ```text
-    main_test.go:145: [FAIL Assertion]
-        assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
+    main_test.go:146: [FAIL Assertion]
+        assert.OK(t, sql.ErrNoRows == want)
                          |         |  |
                          |         |  &errors.errorString{s:"error"}
                          |         false
                          &errors.errorString{s:"sql: no rows in result set"}
-        --- [*errors.errorString] fmt.Errorf("error")
+        --- [*errors.errorString] want
         +++ [*errors.errorString] sql.ErrNoRows
         @@ -1,3 +1,3@@
          &errors.errorString{
@@ -711,11 +710,29 @@ Instrumentation covers direct `assert.OK` and `assert.Require` statements in
 `*_test.go`, including `go`, `defer` and control statement headers.
 Calls through function variables keep plain diagnostics. Some operands
 stay in their original context to preserve typing and addressability.
-If the wrapper cannot parse or type-check a package, the original sources
-go to the compiler for normal diagnostics.
+For `s.field` and `array[i]`, gopwt does not copy the entire addressable
+struct or array. For `&x`, it records the address without reading `x`.
 
-Set `GOPWT_DEBUG=1` to keep the temporary sources and print their location
-when the compiler runs. Use `go test -a` to force a rebuild if needed.
+Go [leaves the order of some reads unspecified](https://go.dev/ref/spec#Order_of_evaluation).
+In `n == inc()-1`, if `inc` modifies `n`, recording `n` first could change the
+test result. gopwt skips reads like these, so the diagram may omit a value
+and the comparison may have no diff. Use separate statements to specify
+the order and see both values.
+
+```go
+before := n
+after := inc()
+assert.OK(t, before == after-1)
+```
+
+If the wrapper cannot parse or type-check a package, the original sources
+go to the compiler. An incompatible wrapper or assertion library produces
+a warning. If generated code fails to compile, gopwt warns and retries
+with the original sources. The original assertions still run.
+
+Set `GOPWT_DEBUG=1` to see why analysis skipped a package and keep
+temporary sources for inspection. Use `go tool gopwt test -a` to force
+recompilation if needed.
 
 ## Developing
 

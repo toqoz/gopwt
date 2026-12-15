@@ -3,14 +3,11 @@
 TESTPKG = ./...
 VERBOSE_FLAG = $(if $(VERBOSE),-v)
 
-# lint
-lint-deps:
-	which golint || go get golang.org/x/lint/golint
-lint: lint-deps
+.PHONY: lint test test-integration example gen-readme gen
+
+lint:
 	go vet ./...
-	rm -f .golint.txt
-	golint ./... | tee .golint.txt
-	test ! -s .golint.txt
+	@files=$$(gofmt -l doc.go assert cmd _example) && test -z "$$files" || { echo "$$files"; exit 1; }
 
 # test
 test:
