@@ -135,8 +135,8 @@ even on machines where the compiler emits separate instructions.
 
 ## Inspecting a rewrite
 
-For a missing value, inspect the generated code. If the entire assertion
-has plain output, check the [wrapper and fallback behavior](../README.md#how-it-works).
+Start with the [examples of missing values and diffs](limitations.md).
+If the report still looks unexpected, inspect the generated code.
 
 Run these commands from the repository root. The first test fails on purpose.
 `GOPWT_DEBUG` prints the temporary directories and keeps the rewritten files.

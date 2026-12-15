@@ -47,10 +47,20 @@ Each assertion records values as Go evaluates the expression. A skipped
 operand of `&&` or `||` produces no record. Values are formatted only on
 failure. Pointers, slices and maps keep their ordinary Go reference semantics.
 
-Instrumentation covers direct `assert.OK` and `assert.Require` statements in
-`*_test.go`, including `go`, `defer` and control statement headers.
-Calls through function variables keep plain diagnostics. Some operands
-stay in their original context to preserve typing and addressability.
+Use `assert.OK` or `assert.Require` directly in `*_test.go` files, including
+in `go`, `defer` and control statement headers. Where you put the comparison
+determines what gopwt can show.
+
+| Failing assertion | Report for `got, want := 3, 5` |
+| --- | --- |
+| `assert.OK(t, got == want)` | Both values and a diff |
+| `ok := got == want` followed by `assert.OK(t, ok)` | Only the value of `ok` (`false`) |
+| `check := assert.OK` followed by `check(t, got == want)` | Plain failure, no diagram |
+
+See [examples of missing values and diffs](docs/limitations.md) for other
+cases and ways to get more detail.
+
+Some operands stay in their original context to preserve typing and addressability.
 For `s.field` and `array[i]`, gopwt does not copy the entire addressable
 struct or array. For `&x`, it records the address without reading `x`.
 
