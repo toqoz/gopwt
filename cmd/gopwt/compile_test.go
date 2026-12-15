@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -94,14 +93,11 @@ func TestCompileFallback(t *testing.T) {
 	if err := os.WriteFile(src, []byte("package p\nconst Value = 42\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	compiler := filepath.Join(runtime.GOROOT(), "pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH, "compile")
-	if runtime.GOOS == "windows" {
-		compiler += ".exe"
-	}
-	cmd := exec.Command(compiler, "-o", obj, src)
+	// Let Go locate its compiler even in a -trimpath test binary.
+	cmd := exec.Command("go", "tool", "compile", "-o", obj, src)
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
-	if err := compile(cmd, map[int][]byte{2: []byte("package p\nconst Value = missing\n")}); err != nil {
+	if err := compile(cmd, map[int][]byte{4: []byte("package p\nconst Value = missing\n")}); err != nil {
 		t.Fatalf("compiling original source: %v\n%s", err, log.String())
 	}
 	if !strings.Contains(log.String(), "instrumented compile failed") || strings.Count(log.String(), "\n") != 1 {

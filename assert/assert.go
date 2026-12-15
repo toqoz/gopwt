@@ -4,6 +4,7 @@ package assert
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -70,6 +71,11 @@ func callerLine(skip int) string {
 		return ""
 	}
 
+	// With -trimpath the caller can be an import path. go test runs
+	// the test binary in the package directory.
+	if !filepath.IsAbs(file) && strings.HasSuffix(file, "_test.go") {
+		file = filepath.Base(file)
+	}
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return ""
