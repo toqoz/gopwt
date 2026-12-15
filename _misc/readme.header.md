@@ -1,20 +1,26 @@
 # gopwt
 
-[![Travis-CI Build Status](https://travis-ci.org/ToQoz/gopwt.svg?branch=master)](https://travis-ci.org/ToQoz/gopwt)
-[![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/5m2c6xiwgs8yamj1/branch/master?svg=true&passingText=Windows%20-%20OK&failingText=Windows%20-%20failed&pendingText=Windows%20-%20pending)](https://ci.appveyor.com/project/ToQoz/gopwt/branch/master)
-[![Go Report Card](https://goreportcard.com/badge/github.com/ToQoz/gopwt)](https://goreportcard.com/report/github.com/ToQoz/gopwt)
-[![codecov](https://codecov.io/gh/ToQoz/gopwt/branch/master/graph/badge.svg)](https://codecov.io/gh/ToQoz/gopwt)
+Power assertions for Go. Write an ordinary Go expression and see the values
+that led to a failure, including calls, arithmetic and comparisons.
 
-PowerAssert library for golang.
+[Migration guide for existing projects](docs/migration.md)
 
-<img src="https://i.gyazo.com/fde9f5c049a94b02019a578d4b7e19c5.png" width="713" alt="screenshot">
+## Getting started
 
-![logo](http://toqoz.net/art/images/gopwt.svg)
+Use Go 1.25 or later. From your module, register the compiler wrapper in
+`go.mod`. The wrapper and assertion library share the same module version.
 
-## Supported go versions
+```sh
+go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
+```
 
-See [.travis.yml](/.travis.yml)
+Add this test to `main_test.go`, adjusting the package name if needed.
 
-## Getting Started
+```go
+package example
 
-Check [online demo](http://gopwt.toqoz.net) at first!
+import (
+	"testing"
+
+	"github.com/ToQoz/gopwt/v3/assert"
+)

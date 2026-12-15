@@ -1,168 +1,72 @@
 # gopwt
 
-[![Travis-CI Build Status](https://travis-ci.org/ToQoz/gopwt.svg?branch=master)](https://travis-ci.org/ToQoz/gopwt)
-[![AppVeyor Build Status](https://ci.appveyor.com/api/projects/status/5m2c6xiwgs8yamj1/branch/master?svg=true&passingText=Windows%20-%20OK&failingText=Windows%20-%20failed&pendingText=Windows%20-%20pending)](https://ci.appveyor.com/project/ToQoz/gopwt/branch/master)
-[![Go Report Card](https://goreportcard.com/badge/github.com/ToQoz/gopwt)](https://goreportcard.com/report/github.com/ToQoz/gopwt)
-[![codecov](https://codecov.io/gh/ToQoz/gopwt/branch/master/graph/badge.svg)](https://codecov.io/gh/ToQoz/gopwt)
+Power assertions for Go. Write an ordinary Go expression and see the values
+that led to a failure, including calls, arithmetic and comparisons.
 
-PowerAssert library for golang.
+[Migration guide for existing projects](docs/migration.md)
 
-<img src="https://i.gyazo.com/fde9f5c049a94b02019a578d4b7e19c5.png" width="713" alt="screenshot">
+## Getting started
 
-![logo](http://toqoz.net/art/images/gopwt.svg)
+Use Go 1.25 or later. From your module, register the compiler wrapper in
+`go.mod`. The wrapper and assertion library share the same module version.
 
-## Supported go versions
-
-See [.travis.yml](/.travis.yml)
-
-## Getting Started
-
-Check [online demo](http://gopwt.toqoz.net) at first!
-
-## Install
-
-```
-$ go get -u github.com/ToQoz/gopwt/...
+```sh
+go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
 ```
 
-## Try
+Add this test to `main_test.go`, adjusting the package name if needed.
 
-go to project:
-
-```
-$ mkdir -p $GOPATH/src/github.com/$(whoami)/gopwtexample
-$ cd $GOPATH/src/github.com/$(whoami)/gopwtexample
-```
-
-write main_test.go
-
-```
-$ cat <<EOF > main_test.go
-package main
-
-import (
-	"flag"
-	"github.com/ToQoz/gopwt"
-	"github.com/ToQoz/gopwt/assert"
-	"os"
-	"testing"
-)
-
-func TestMain(m *testing.M) {
-	flag.Parse()
-	gopwt.Empower()
-	os.Exit(m.Run())
-}
-
-func TestFoo(t *testing.T) {
-	a := "xxx"
-	b := "yyy"
-	assert.OK(t, a == b, "a should equal to b")
-}
-EOF
-```
-
-run tests:
-
-```
-$ go test
---- FAIL: TestFoo (0.00s)
-	assert.go:85: FAIL main_test.go:20
-		assert.OK(t, a == b, "a should equal to b")
-		             | |  |
-		             | |  "yyy"
-		             | false
-		             "xxx"
-		
-		Assertion messages:
-			- a should equal to b
-		
-		--- [string] b
-		+++ [string] a
-		@@ -1,1 +1,1@@
-		-yyy
-		+xxx
-		
-		
-FAIL
-exit status 1
-FAIL	github.com/gopwter/gopwtexample	0.057s
-exit status 1
-exit status 1
-FAIL	github.com/gopwter/gopwtexample	1.330s
-```
-
-## Example
 ```go
-package main
+package example
 
 import (
-	"database/sql"
-	"flag"
-	"fmt"
-	"os"
-	"reflect"
-	"sync"
 	"testing"
 
-	"github.com/ToQoz/gopwt"
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )
 
-func TestMain(m *testing.M) {
-	flag.Parse()
-	gopwt.Empower() // magic happens
-	os.Exit(m.Run())
+func TestSum(t *testing.T) {
+	a, b, want := 1, 3, 5
+	assert.OK(t, a+b == want, "total price")
 }
+```
 
-func TestWithMessage(t *testing.T) {
-	var receiver *struct{}
-	receiver = nil
-	assert.OK(t, receiver != nil, "receiver should not be nil")
-}
+Run the test with the tool registered in `go.mod`. The example fails on purpose.
 
-func TestWithTestingRun(t *testing.T) {
-	t.Run("A", func(t *testing.T) {
-		assert.OK(t, 1 == 2)
-	})
-	t.Run("B", func(t *testing.T) {
-		assert.OK(t, 3 == 4)
-	})
-}
+```sh
+go mod tidy
+go tool gopwt test ./...
+```
 
-func TestBasicLit(t *testing.T) {
-	assert.OK(t, "a" == "b")
-	assert.OK(t, 1 == 2)
+```text
+assert.OK(t, a+b == want, "total price")
+             ||| |  |
+             ||| |  5
+             ||| false
+             ||3
+             |4
+             1
+Assertion messages:
+    - total price
+--- [int] want
++++ [int] a+b
+@@ -1,1 +1,1@@
+-5
++4
+```
 
-	a := 1
-	b := 2
-	c := 3
-	assert.OK(t, a+c == b)
-	assert.OK(t, (a+c)+a == b)
-	assert.OK(t, `foo
-bar` == "bar")
-}
+`assert.OK` reports a failure and continues. `assert.Require` reports the
+failure and skips the rest of the test. Both accept optional messages.
 
-func TestUnaryExpr(t *testing.T) {
-	assert.OK(t, +1 == -1)
+## Examples
 
-	a := "a"
-	b := "a"
-	assert.OK(t, &a == &b)
+Expand a test to see its code and output from the [example suite](_example/main_test.go).
+Pointer and channel addresses are abbreviated for readability.
 
-	wg := sync.WaitGroup{}
-	ch := make(chan int)
+<details>
+<summary>String and multiline diffs</summary>
 
-	wg.Add(1)
-	go func() {
-		assert.OK(t, <-ch == 0)
-		wg.Done()
-	}()
-	ch <- 1
-	wg.Wait()
-	close(ch)
-}
-
+```go
 func TestStringDiff(t *testing.T) {
 	assert.OK(t, "supersoper" == "supersuper")
 
@@ -186,30 +90,65 @@ bar
 </div>`
 	assert.OK(t, got == expected)
 }
+```
 
-func TestMapType(t *testing.T) {
-	k := "b--------key"
-	v := "b------value"
-	assert.OK(t, reflect.DeepEqual(map[string]string{}, map[string]string{
-		"a": "a",
-		k:   v,
-	}))
-}
+```text
+    main_test.go:67: [FAIL Assertion]
+        assert.OK(t, "supersoper" == "supersuper")
+                                  |
+                                  false
+        --- [string] "supersuper"
+        +++ [string] "supersoper"
+        @@ -1,1 +1,1@@
+        supers[-u-]{+o+}per
+    main_test.go:77: [FAIL Assertion]
+        assert.OK(t, got == expected)
+                     |   |  |
+                     |   |  "foo
+                     |   |  baz
+                     |   |  bar2
+                     |   |  bar"
+                     |   false
+                     "foo
+                     baz
+                     bar
+                     bar"
+        --- [string] expected
+        +++ [string] got
+        @@ -1,4 +1,4@@
+        foo
+        baz
+        bar[-2-]
+        bar
+    main_test.go:87: [FAIL Assertion]
+        assert.OK(t, got == expected)
+                     |   |  |
+                     |   |  "<div>
+                     |   |  <div>
+                     |   |  foo
+                     |   |  </div>
+                     |   |  </div>"
+                     |   false
+                     "<div>
+                     bar
+                     </div>"
+        --- [string] expected
+        +++ [string] got
+        @@ -1,5 +1,3@@
+         <div>
+        -<div>
+        -foo
+        -</div>
+        +bar
+         </div>
+```
 
-func TestArrayType(t *testing.T) {
-	index := 1
-	assert.OK(t, []int{
-		1,
-		2,
-	}[index] == 3)
-}
+</details>
 
-func TestStructType(t *testing.T) {
-	foox := "foo------x"
-	assert.OK(t, reflect.DeepEqual(struct{ Name string }{foox}, struct{ Name string }{"foo"}))
-	assert.OK(t, reflect.DeepEqual(struct{ Name string }{Name: foox}, struct{ Name string }{Name: "foo"}))
-}
+<details>
+<summary>Nested function calls</summary>
 
+```go
 func TestNestedCallExpr(t *testing.T) {
 	rev := func(a bool) bool {
 		return !a
@@ -217,7 +156,24 @@ func TestNestedCallExpr(t *testing.T) {
 
 	assert.OK(t, rev(rev(rev(true))))
 }
+```
 
+```text
+    main_test.go:118: [FAIL Assertion]
+        assert.OK(t, rev(rev(rev(true))))
+                     |   |   |   |
+                     |   |   |   true
+                     |   |   false
+                     |   true
+                     false
+```
+
+</details>
+
+<details>
+<summary>Calls with side effects</summary>
+
+```go
 func TestCallWithNonIdempotentFunc(t *testing.T) {
 	i := 0
 	incl := func() int {
@@ -240,11 +196,97 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
 
 	assert.OK(t, incl2(incl2(2)) == 10)
 }
+```
 
-func TestPkgValue(t *testing.T) {
-	assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
-}
+```text
+    main_test.go:128: [FAIL Assertion]
+        assert.OK(t, incl()+incl() == incl()+incl())
+                     |     ||      |  |     ||
+                     |     ||      |  |     |4
+                     |     ||      |  |     7
+                     |     ||      |  3
+                     |     ||      false
+                     |     |2
+                     |     3
+                     1
+        --- [int] incl()+incl()
+        +++ [int] incl()+incl()
+        @@ -1,1 +1,1@@
+        -7
+        +3
+    main_test.go:129: [FAIL Assertion]
+        assert.OK(t, incl() == incl())
+                     |      |  |
+                     |      |  6
+                     |      false
+                     5
+        --- [int] incl()
+        +++ [int] incl()
+        @@ -1,1 +1,1@@
+        -6
+        +5
+    main_test.go:130: [FAIL Assertion]
+        assert.OK(t, incl() == incl())
+                     |      |  |
+                     |      |  8
+                     |      false
+                     7
+        --- [int] incl()
+        +++ [int] incl()
+        @@ -1,1 +1,1@@
+        -8
+        +7
+    main_test.go:131: [FAIL Assertion]
+        assert.OK(t, incl() == incl())
+                     |      |  |
+                     |      |  10
+                     |      false
+                     9
+        --- [int] incl()
+        +++ [int] incl()
+        @@ -1,1 +1,1@@
+        -10
+        +9
+    main_test.go:132: [FAIL Assertion]
+        assert.OK(t, incl() == incl())
+                     |      |  |
+                     |      |  12
+                     |      false
+                     11
+        --- [int] incl()
+        +++ [int] incl()
+        @@ -1,1 +1,1@@
+        -12
+        +11
+    main_test.go:133: [FAIL Assertion]
+        assert.OK(t, (incl() == incl()) != (incl() == incl()))
+                      |      |  |       |   |      |  |
+                      |      |  |       |   |      |  16
+                      |      |  |       |   |      false
+                      |      |  |       |   15
+                      |      |  |       false
+                      |      |  14
+                      |      false
+                      13
+    main_test.go:141: [FAIL Assertion]
+        assert.OK(t, incl2(incl2(2)) == 10)
+                     |     |         |
+                     |     |         false
+                     |     2
+                     4
+        --- [int] 10
+        +++ [int] incl2(incl2(2))
+        @@ -1,1 +1,1@@
+        -10
+        +4
+```
 
+</details>
+
+<details>
+<summary>Struct fields</summary>
+
+```go
 func TestSelectorExpr(t *testing.T) {
 	type user struct{ name string }
 	u := user{"gopwt"}
@@ -252,441 +294,481 @@ func TestSelectorExpr(t *testing.T) {
 }
 ```
 
+```text
+    main_test.go:151: [FAIL Assertion]
+        assert.OK(t, u.name == "no-name")
+                       |    |
+                       |    false
+                       "gopwt"
+        --- [string] "no-name"
+        +++ [string] u.name
+        @@ -1,1 +1,1@@
+        -no-name
+        +gopwt
 ```
-$ go test
---- FAIL: TestWithMessage (0.00s)
-	assert.go:85: FAIL main_test.go:25
-		assert.OK(t, receiver != nil, "receiver should not be nil")
-		             |        |  |
-		             |        |  <nil>
-		             |        false
-		             (*struct {})(nil)
-		
-		Assertion messages:
-			- receiver should not be nil
-		
---- FAIL: TestWithTestingRun (0.00s)
-    --- FAIL: TestWithTestingRun/A (0.00s)
-    	assert.go:85: FAIL main_test.go:30
-    		assert.OK(t, 1 == 2)
-    		               |
-    		               false
-    		
-    		--- [int] 2
-    		+++ [int] 1
-    		@@ -1,1 +1,1@@
-    		-2
-    		+1
-    		
-    		
-    --- FAIL: TestWithTestingRun/B (0.00s)
-    	assert.go:85: FAIL main_test.go:33
-    		assert.OK(t, 3 == 4)
-    		               |
-    		               false
-    		
-    		--- [int] 4
-    		+++ [int] 3
-    		@@ -1,1 +1,1@@
-    		-4
-    		+3
-    		
-    		
---- FAIL: TestBasicLit (0.00s)
-	assert.go:85: FAIL main_test.go:38
-		assert.OK(t, "a" == "b")
-		                 |
-		                 false
-		
-		--- [string] "b"
-		+++ [string] "a"
-		@@ -1,1 +1,1@@
-		-b
-		+a
-		
-		
-	assert.go:85: FAIL main_test.go:39
-		assert.OK(t, 1 == 2)
-		               |
-		               false
-		
-		--- [int] 2
-		+++ [int] 1
-		@@ -1,1 +1,1@@
-		-2
-		+1
-		
-		
-	assert.go:85: FAIL main_test.go:44
-		assert.OK(t, a+c == b)
-		             ||| |  |
-		             ||| |  2
-		             ||| false
-		             ||3
-		             |4
-		             1
-		
-		--- [int] b
-		+++ [int] a + c
-		@@ -1,1 +1,1@@
-		-2
-		+4
-		
-		
-	assert.go:85: FAIL main_test.go:45
-		assert.OK(t, (a+c)+a == b)
-		              ||| || |  |
-		              ||| || |  2
-		              ||| || false
-		              ||| |1
-		              ||| 5
-		              ||3
-		              |4
-		              1
-		
-		--- [int] b
-		+++ [int] (a + c) + a
-		@@ -1,1 +1,1@@
-		-2
-		+5
-		
-		
-	assert.go:85: FAIL main_test.go:46
-		assert.OK(t, "foo\nbar" == "bar")
-		             |          |
-		             |          false
-		             "foo
-		             bar"
-		
-		--- [string] "bar"
-		+++ [string] "foo\nbar"
-		@@ -1,1 +1,2@@
-		+foo
-		 bar
-		
-		
---- FAIL: TestUnaryExpr (0.00s)
-	assert.go:85: FAIL main_test.go:51
-		assert.OK(t, +1 == -1)
-		             |  |  |
-		             |  |  -1
-		             |  false
-		             1
-		
-		--- [int] -1
-		+++ [int] +1
-		@@ -1,1 +1,1@@
-		--1
-		+1
-		
-		
-	assert.go:85: FAIL main_test.go:55
-		assert.OK(t, &a == &b)
-		             || |  ||
-		             || |  |"a"
-		             || |  (*string)(0xc42008f450)
-		             || false
-		             |"a"
-		             (*string)(0xc42008f440)
-		
-		--- [*string] &b
-		+++ [*string] &a
-		@@ -1,1 +1,1@@
-		&"a"
-		
-	assert.go:85: FAIL main_test.go:62
+
+</details>
+
+<details>
+<summary>Comparing structs with reflect.DeepEqual</summary>
+
+```go
+func TestStructType(t *testing.T) {
+	foox := "foo------x"
+	assert.OK(t, reflect.DeepEqual(struct{ Name string }{foox}, struct{ Name string }{"foo"}))
+	assert.OK(t, reflect.DeepEqual(struct{ Name string }{Name: foox}, struct{ Name string }{Name: "foo"}))
+}
+```
+
+```text
+    main_test.go:109: [FAIL Assertion]
+        assert.OK(t, reflect.DeepEqual(struct{ Name string }{foox}, struct{ Name string }{"foo"}))
+                     |                 |                     |      |
+                     |                 |                     |      struct { Name string }{Name:"foo"}
+                     |                 |                     "foo------x"
+                     |                 struct { Name string }{Name:"foo------x"}
+                     false
+        --- [struct { Name string }] struct{ Name string }{"foo"}
+        +++ [struct { Name string }] struct{ Name string }{foox}
+        @@ -1,3 +1,3@@
+        struct { Name string }{
+          Name: "foo{+------x+}",
+        }
+    main_test.go:110: [FAIL Assertion]
+        assert.OK(t, reflect.DeepEqual(struct{ Name string }{Name: foox}, struct{ Name string }{Name: "foo"}))
+                     |                 |                           |      |
+                     |                 |                           |      struct { Name string }{Name:"foo"}
+                     |                 |                           "foo------x"
+                     |                 struct { Name string }{Name:"foo------x"}
+                     false
+        --- [struct { Name string }] struct{ Name string }{Name: "foo"}
+        +++ [struct { Name string }] struct{ Name string }{Name: foox}
+        @@ -1,3 +1,3@@
+        struct { Name string }{
+          Name: "foo{+------x+}",
+        }
+```
+
+</details>
+
+<details>
+<summary>Map keys and values</summary>
+
+```go
+func TestMapType(t *testing.T) {
+	k := "b--------key"
+	v := "b------value"
+	assert.OK(t, reflect.DeepEqual(map[string]string{}, map[string]string{
+		"a": "a",
+		k:   v,
+	}))
+}
+```
+
+```text
+    main_test.go:93: [FAIL Assertion]
+        assert.OK(t, reflect.DeepEqual(map[string]string{}, map[string]string{
+                     |                 |                    |
+                     |                 |                    map[string]string{"a":"a", "b--------key":"b------value"}
+                     |                 map[string]string{}
+                     false
+                "a": "a",
+                k:   v,
+                |    |
+                |    "b------value"
+                "b--------key"
+            }))
+        --- [map[string]string] map[string]string{\n        "a": "a",\n        k:   v,\n    }
+        +++ [map[string]string] map[string]string{}
+        @@ -1,4 +1,1@@
+        -map[string]string{
+        -  "a":            "a",
+        -  "b--------key": "b------value",
+        -}
+        +map[string]string{}
+```
+
+</details>
+
+<details>
+<summary>Slice indexing</summary>
+
+```go
+func TestArrayType(t *testing.T) {
+	index := 1
+	assert.OK(t, []int{
+		1,
+		2,
+	}[index] == 3)
+}
+```
+
+```text
+    main_test.go:101: [FAIL Assertion]
+        assert.OK(t, []int{
+                     |
+                     []int{1, 2}
+                1,
+                2,
+            }[index] == 3)
+             ||      |
+             ||      false
+             |1
+             2
+        --- [int] 3
+        +++ [int] []int{\n        1,\n        2,\n    }[index]
+        @@ -1,1 +1,1@@
+        -3
+        +2
+```
+
+</details>
+
+<details>
+<summary>Unary operators, pointers and channel receives</summary>
+
+```go
+func TestUnaryExpr(t *testing.T) {
+	assert.OK(t, +1 == -1)
+
+	a := "a"
+	b := "a"
+	assert.OK(t, &a == &b)
+
+	wg := sync.WaitGroup{}
+	ch := make(chan int)
+
+	wg.Add(1)
+	go func() {
 		assert.OK(t, <-ch == 0)
-		             | |  |
-		             | |  false
-		             | (chan int)(0xc42008c8a0)
-		             1
-		
-		--- [int] 0
-		+++ [int] <-ch
-		@@ -1,1 +1,1@@
-		-0
-		+1
-		
-		
---- FAIL: TestStringDiff (0.00s)
-	assert.go:85: FAIL main_test.go:71
-		assert.OK(t, "supersoper" == "supersuper")
-		                          |
-		                          false
-		
-		--- [string] "supersuper"
-		+++ [string] "supersoper"
-		@@ -1,1 +1,1@@
-		supers[-u-]{+o+}per
-		
-	assert.go:85: FAIL main_test.go:81
-		assert.OK(t, got == expected)
-		             |   |  |
-		             |   |  "foo
-		             |   |  baz
-		             |   |  bar2
-		             |   |  bar"
-		             |   false
-		             "foo
-		             baz
-		             bar
-		             bar"
-		
-		--- [string] expected
-		+++ [string] got
-		@@ -1,4 +1,4@@
-		foo
-		baz
-		bar[-2-]
-		bar
-		
-	assert.go:85: FAIL main_test.go:91
-		assert.OK(t, got == expected)
-		             |   |  |
-		             |   |  "<div>
-		             |   |  <div>
-		             |   |  foo
-		             |   |  </div>
-		             |   |  </div>"
-		             |   false
-		             "<div>
-		             bar
-		             </div>"
-		
-		--- [string] expected
-		+++ [string] got
-		@@ -1,5 +1,3@@
-		 <div>
-		-<div>
-		-foo
-		-</div>
-		+bar
-		 </div>
-		
-		
---- FAIL: TestMapType (0.00s)
-	assert.go:85: FAIL main_test.go:97
-		assert.OK(t, reflect.DeepEqual(map[string]string{}, map[string]string{"a": "a", k: v}))
-		             |                                                                  |  |
-		             |                                                                  |  "b------value"
-		             |                                                                  "b--------key"
-		             false
-		
-		--- [map[string]string] map[string]string{"a": "a", k: v}
-		+++ [map[string]string] map[string]string{}
-		@@ -1,3 +1,1@@
-		-map[string]string{ "a":            "a",
-		-                   "b--------key": "b------value",
-		-}
-		+map[string]string{}
-		
-		
---- FAIL: TestArrayType (0.00s)
-	assert.go:85: FAIL main_test.go:105
-		assert.OK(t, []int{1, 2}[index] == 3)
-		                        ||      |
-		                        ||      false
-		                        |1
-		                        2
-		
-		--- [int] 3
-		+++ [int] []int{1, 2}[index]
-		@@ -1,1 +1,1@@
-		-3
-		+2
-		
-		
---- FAIL: TestStructType (0.00s)
-	assert.go:85: FAIL main_test.go:113
-		assert.OK(t, reflect.DeepEqual(struct{ Name string }{foox}, struct{ Name string }{"foo"}))
-		             |                                       |
-		             |                                       "foo------x"
-		             false
-		
-		--- [struct { Name string }] struct{ Name string }{"foo"}
-		+++ [struct { Name string }] struct{ Name string }{foox}
-		@@ -1,3 +1,3@@
-		struct { Name string }{
-		  Name: "foo{+------x+}",
-		}
-		
-	assert.go:85: FAIL main_test.go:114
-		assert.OK(t, reflect.DeepEqual(struct{ Name string }{Name: foox}, struct{ Name string }{Name: "foo"}))
-		             |                                             |
-		             |                                             "foo------x"
-		             false
-		
-		--- [struct { Name string }] struct{ Name string }{Name: "foo"}
-		+++ [struct { Name string }] struct{ Name string }{Name: foox}
-		@@ -1,3 +1,3@@
-		struct { Name string }{
-		  Name: "foo{+------x+}",
-		}
-		
---- FAIL: TestNestedCallExpr (0.00s)
-	assert.go:85: FAIL main_test.go:122
-		assert.OK(t, rev(rev(rev(true))))
-		             |   |   |   |
-		             |   |   |   true
-		             |   |   false
-		             |   true
-		             false
-		
---- FAIL: TestCallWithNonIdempotentFunc (0.00s)
-	assert.go:85: FAIL main_test.go:132
-		assert.OK(t, incl()+incl() == incl()+incl())
-		             |     ||      |  |     ||
-		             |     ||      |  |     |4
-		             |     ||      |  |     7
-		             |     ||      |  3
-		             |     ||      false
-		             |     |2
-		             |     3
-		             1
-		
-		--- [int] incl() + incl()
-		+++ [int] incl() + incl()
-		@@ -1,1 +1,1@@
-		-7
-		+3
-		
-		
-	assert.go:85: FAIL main_test.go:133
-		assert.OK(t, incl() == incl())
-		             |      |  |
-		             |      |  6
-		             |      false
-		             5
-		
-		--- [int] incl()
-		+++ [int] incl()
-		@@ -1,1 +1,1@@
-		-6
-		+5
-		
-		
-	assert.go:85: FAIL main_test.go:134
-		assert.OK(t, incl() == incl())
-		             |      |  |
-		             |      |  8
-		             |      false
-		             7
-		
-		--- [int] incl()
-		+++ [int] incl()
-		@@ -1,1 +1,1@@
-		-8
-		+7
-		
-		
-	assert.go:85: FAIL main_test.go:135
-		assert.OK(t, incl() == incl())
-		             |      |  |
-		             |      |  10
-		             |      false
-		             9
-		
-		--- [int] incl()
-		+++ [int] incl()
-		@@ -1,1 +1,1@@
-		-10
-		+9
-		
-		
-	assert.go:85: FAIL main_test.go:136
-		assert.OK(t, incl() == incl())
-		             |      |  |
-		             |      |  12
-		             |      false
-		             11
-		
-		--- [int] incl()
-		+++ [int] incl()
-		@@ -1,1 +1,1@@
-		-12
-		+11
-		
-		
-	assert.go:85: FAIL main_test.go:137
-		assert.OK(t, (incl() == incl()) != (incl() == incl()))
-		              |      |  |       |   |      |  |
-		              |      |  |       |   |      |  16
-		              |      |  |       |   |      false
-		              |      |  |       |   15
-		              |      |  |       false
-		              |      |  14
-		              |      false
-		              13
-		
-	assert.go:85: FAIL main_test.go:145
-		assert.OK(t, incl2(incl2(2)) == 10)
-		             |     |         |
-		             |     |         false
-		             |     2
-		             4
-		
-		--- [int] 10
-		+++ [int] incl2(incl2(2))
-		@@ -1,1 +1,1@@
-		-10
-		+4
-		
-		
---- FAIL: TestPkgValue (0.00s)
-	assert.go:85: FAIL main_test.go:149
-		assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
-		                 |         |  |
-		                 |         |  &errors.errorString{s:"error"}
-		                 |         false
-		                 &errors.errorString{s:"sql: no rows in result set"}
-		
-		--- [*errors.errorString] fmt.Errorf("error")
-		+++ [*errors.errorString] sql.ErrNoRows
-		@@ -1,3 +1,3@@
-		 &errors.errorString{
-		-  s: "error",
-		+  s: "sql: no rows in result set",
-		 }
-		
-		
---- FAIL: TestSelectorExpr (0.00s)
-	assert.go:85: FAIL main_test.go:155
-		assert.OK(t, u.name == "no-name")
-		             | |    |
-		             | |    false
-		             | "gopwt"
-		             main.user{name:"gopwt"}
-		
-		--- [string] "no-name"
-		+++ [string] u.name
-		@@ -1,1 +1,1@@
-		-no-name
-		+gopwt
-		
-		
-FAIL
-exit status 1
-FAIL	github.com/ToQoz/gopwt/_example	0.074s
-exit status 1
-exit status 1
-FAIL	github.com/ToQoz/gopwt/_example	1.277s
+		wg.Done()
+	}()
+	ch <- 1
+	wg.Wait()
+	close(ch)
+}
 ```
 
-## Tips
-
-### Off gopwt.Empoer()
-
-If you don't need gopwt or need to stop gopwt, you can!
-
+```text
+    main_test.go:47: [FAIL Assertion]
+        assert.OK(t, +1 == -1)
+                     |  |  |
+                     |  |  -1
+                     |  false
+                     1
+        --- [int] -1
+        +++ [int] +1
+        @@ -1,1 +1,1@@
+        --1
+        +1
+    main_test.go:51: [FAIL Assertion]
+        assert.OK(t, &a == &b)
+                     |  |  |
+                     |  |  (*string)(0x1)
+                     |  false
+                     (*string)(0x2)
+        --- [*string] &b
+        +++ [*string] &a
+        @@ -1,1 +1,1@@
+        -(*string)(0x1)
+        +(*string)(0x2)
+    main_test.go:58: [FAIL Assertion]
+        assert.OK(t, <-ch == 0)
+                     | |  |
+                     | |  false
+                     | (chan int)(0x3)
+                     1
+        --- [int] 0
+        +++ [int] <-ch
+        @@ -1,1 +1,1@@
+        -0
+        +1
 ```
-GOPWT_OFF=1 go test -covermode count
-PASS
-coverage: 60.8% of statements
-ok      github.com/ToQoz/gopwt  1.008s
+
+</details>
+
+<details>
+<summary>Literals and arithmetic</summary>
+
+```go
+func TestBasicLit(t *testing.T) {
+	assert.OK(t, "a" == "b")
+	assert.OK(t, 1 == 2)
+
+	a := 1
+	b := 2
+	c := 3
+	assert.OK(t, a+c == b)
+	assert.OK(t, (a+c)+a == b)
+	assert.OK(t, `foo
+bar` == "bar")
+}
 ```
 
-## See Also
+```text
+    main_test.go:34: [FAIL Assertion]
+        assert.OK(t, "a" == "b")
+                         |
+                         false
+        --- [string] "b"
+        +++ [string] "a"
+        @@ -1,1 +1,1@@
+        -b
+        +a
+    main_test.go:35: [FAIL Assertion]
+        assert.OK(t, 1 == 2)
+                       |
+                       false
+        --- [int] 2
+        +++ [int] 1
+        @@ -1,1 +1,1@@
+        -2
+        +1
+    main_test.go:40: [FAIL Assertion]
+        assert.OK(t, a+c == b)
+                     ||| |  |
+                     ||| |  2
+                     ||| false
+                     ||3
+                     |4
+                     1
+        --- [int] b
+        +++ [int] a+c
+        @@ -1,1 +1,1@@
+        -2
+        +4
+    main_test.go:41: [FAIL Assertion]
+        assert.OK(t, (a+c)+a == b)
+                      ||| || |  |
+                      ||| || |  2
+                      ||| || false
+                      ||| |1
+                      ||| 5
+                      ||3
+                      |4
+                      1
+        --- [int] b
+        +++ [int] (a+c)+a
+        @@ -1,1 +1,1@@
+        -2
+        +5
+    main_test.go:42: [FAIL Assertion]
+        assert.OK(t, `foo
+                     |
+                     "foo
+                     bar"
+        bar` == "bar")
+             |
+             false
+        --- [string] "bar"
+        +++ [string] `foo\nbar`
+        @@ -1,1 +1,2@@
+        +foo
+         bar
+```
 
-- [Why does Go not have assertions?](http://golang.org/doc/faq#assertions)
-- http://dontmindthelanguage.wordpress.com/2009/12/11/groovy-1-7-power-assert/
-- https://github.com/twada/power-assert
+</details>
+
+<details>
+<summary>Package variables and errors</summary>
+
+```go
+func TestPkgValue(t *testing.T) {
+	assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
+}
+```
+
+```text
+    main_test.go:145: [FAIL Assertion]
+        assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
+                         |         |  |
+                         |         |  &errors.errorString{s:"error"}
+                         |         false
+                         &errors.errorString{s:"sql: no rows in result set"}
+        --- [*errors.errorString] fmt.Errorf("error")
+        +++ [*errors.errorString] sql.ErrNoRows
+        @@ -1,3 +1,3@@
+         &errors.errorString{
+        -  s: "error",
+        +  s: "sql: no rows in result set",
+         }
+```
+
+</details>
+
+<details>
+<summary>Custom failure messages</summary>
+
+```go
+func TestWithMessage(t *testing.T) {
+	var receiver *struct{}
+	receiver = nil
+	assert.OK(t, receiver != nil, "receiver should not be nil")
+}
+```
+
+```text
+    main_test.go:21: [FAIL Assertion]
+        assert.OK(t, receiver != nil, "receiver should not be nil")
+                     |        |  |
+                     |        |  <nil>
+                     |        false
+                     (*struct {})(nil)
+        Assertion messages:
+            - receiver should not be nil
+```
+
+</details>
+
+<details>
+<summary>Subtests with t.Run</summary>
+
+```go
+func TestWithTestingRun(t *testing.T) {
+	t.Run("A", func(t *testing.T) {
+		assert.OK(t, 1 == 2)
+	})
+	t.Run("B", func(t *testing.T) {
+		assert.OK(t, 3 == 4)
+	})
+}
+```
+
+```text
+    --- FAIL: TestWithTestingRun/A
+        main_test.go:26: [FAIL Assertion]
+            assert.OK(t, 1 == 2)
+                           |
+                           false
+            --- [int] 2
+            +++ [int] 1
+            @@ -1,1 +1,1@@
+            -2
+            +1
+    --- FAIL: TestWithTestingRun/B
+        main_test.go:29: [FAIL Assertion]
+            assert.OK(t, 3 == 4)
+                           |
+                           false
+            --- [int] 4
+            +++ [int] 3
+            @@ -1,1 +1,1@@
+            -4
+            +3
+```
+
+</details>
+
+## Running tests
+
+`go tool gopwt test` runs `go test` with the module's own gopwt binary as
+the compiler wrapper. It forwards your test arguments and returns the exit
+status of `go test`. No global installation is needed.
+
+```sh
+go tool gopwt test ./...
+go tool gopwt test -race -cover -run TestSum ./...
+```
+
+You can also pass the wrapper directly to `go test`. To use the binary
+selected by `go.mod` in a shell, run the following command.
+
+```sh
+go test -toolexec="$(go tool -n gopwt)" ./...
+```
+
+If you prefer an installed binary on your `PATH`, install it from your
+module. Reinstall it when you update gopwt or change Go toolchains.
+
+```sh
+go install github.com/ToQoz/gopwt/v3/cmd/gopwt
+gopwt test ./...
+go test -toolexec=gopwt ./...
+```
+
+Plain `go test` still checks every assertion. It reports the caller and
+messages without intermediate values. To enable the installed wrapper in
+a project shell, add `-toolexec=gopwt` to `GOFLAGS`. This also applies to
+other Go commands that accept the flag.
+
+## How it works
+
+The Go command selects packages, build constraints, and compiler flags.
+The wrapper reads the compiler's import configuration to resolve calls to
+this package, including aliases and dot imports. It gives the compiler
+temporary copies of just the changed test files. Your checkout is unchanged.
+The first build with a new wrapper can take longer because it uses a
+separate compiler cache key.
+
+See [how gopwt chooses which values to record](docs/instrumentation.md)
+for a worked example, an evaluation order diagram and the generated Go code.
+
+Each assertion records values as Go evaluates the expression. A skipped
+operand of `&&` or `||` produces no record. Values are formatted only on
+failure. Pointers, slices and maps keep their ordinary Go reference semantics.
+
+Use `assert.OK` or `assert.Require` directly in `*_test.go` files, including
+in `go`, `defer` and control statement headers. Where you put the comparison
+determines what gopwt can show.
+
+| Failing assertion | Report for `got, want := 3, 5` |
+| --- | --- |
+| `assert.OK(t, got == want)` | Both values and a diff |
+| `ok := got == want` followed by `assert.OK(t, ok)` | Only the value of `ok` (`false`) |
+| `check := assert.OK` followed by `check(t, got == want)` | Both values and a diff if the local variable is never reassigned and its address is never taken |
+| `assert.OK(t, ready && got == want)` | A diff when `ready` is true. Otherwise Go skips the comparison. |
+| `assert.OK(t, ready && got == next())` with `next` returning 2 | When `ready` is true, a diff between 3 and 2. Otherwise `next()` never runs. |
+
+gopwt shows diffs for `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal`
+and `maps.Equal` when it captures both operands. With `&&` and `||`, only
+failed comparisons that contribute to the failure get a diff.
+
+See [examples of missing values and diffs](docs/limitations.md) for other
+cases and ways to get more detail.
+
+Some operands stay in their original context to preserve typing and addressability.
+For `s.field` and `array[i]`, gopwt does not copy the entire addressable
+struct or array. For `&x`, it records the address without reading `x`.
+
+Go [leaves the order of some reads unspecified](https://go.dev/ref/spec#Order_of_evaluation).
+For example, in `assert.OK(t, got == double(x), message())`, recording `got`
+first would force it to be read before both calls. Where possible, gopwt
+binds the operands and messages in one assignment and compares the saved
+values. It never evaluates the expression again to fill in a missing value.
+
+Inside a call such as `add(n, next())`, gopwt can record arguments together
+using a private helper generated for that argument count. Slice expansion
+(`args...`) stays in the original call. Short-circuited operands stay on
+their original paths.
+
+Some diagrams omit values or a diff when splitting an expression could
+change its behavior. For example, floating-point `x*y + z` may use a fused
+instruction. gopwt shows the result of the whole expression without
+introducing a separate rounded product. For code that depends on a particular
+read order, use separate statements to make it explicit.
+
+```go
+before := n
+after := inc()
+assert.OK(t, before == after-1)
+```
+
+If parsing or type checking fails, gopwt passes the original sources to
+the compiler. It also warns and skips instrumentation when the wrapper and
+compiler use different Go minor versions. If generated code fails to
+compile, gopwt warns and retries with the original sources.
+
+Set `GOPWT_DEBUG=1` to see why analysis skipped a package and keep
+temporary sources for inspection. Use `go tool gopwt test -a` to force
+recompilation if needed.
+
+## Developing
+
+```sh
+go tool gopwt test ./...
+make test-integration
+make gen-readme
+```
+
+`make gen-readme` runs the intentionally failing tests in [the example
+package](_example) to regenerate the examples and their output.

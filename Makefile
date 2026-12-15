@@ -3,29 +3,22 @@
 TESTPKG = ./...
 VERBOSE_FLAG = $(if $(VERBOSE),-v)
 
-# lint
-lint-deps:
-	which golint || go get golang.org/x/lint/golint
-lint: lint-deps
+.PHONY: lint test test-integration example gen-readme gen
+
+lint:
 	go vet ./...
-	rm -f .golint.txt
-	golint ./... | grep -v 'internal.*exported\|translatedassert.*\(package comment\|exported\|underscores\)' | tee .golint.txt
-	test ! -s .golint.txt
+	@files=$$(gofmt -l doc.go assert cmd _example) && test -z "$$files" || { echo "$$files"; exit 1; }
 
 # test
-test-deps:
-	which dep || curl https://raw.githubusercontent.com/golang/dep/master/install.sh | sh
-test: test-deps
+test:
 	go test $(VERBOSE_FLAG) $(TESTPKG)
 test-integration: test
-	cd _integrationtest && ./test.sh
+	./_integrationtest/test.sh
 
 # run example
 example:
-	go test ./_example
+	go tool gopwt test ./_example
 # generate
 gen-readme:
 	_misc/gen-readme.bash
-gen-op:
-	_misc/gen-op.bash
-gen: gen-op gen-readme
+gen: gen-readme
