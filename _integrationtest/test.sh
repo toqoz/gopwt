@@ -15,6 +15,16 @@ cd "$tmp/client"
 export GOWORK=off
 go mod init example.com/issue36
 go mod edit -require=github.com/ToQoz/gopwt@v0.0.0 -replace="github.com/ToQoz/gopwt=$root"
+go mod edit -tool=github.com/ToQoz/gopwt/cmd/gopwt
 go mod tidy
 go mod vendor
 go test -mod=vendor -toolexec="$tmp/gopwt" ./...
+go tool gopwt test -mod=vendor -count=1 ./...
+
+# The module's own tool should produce a power assertion without a PATH install.
+cp -R "$root/_example" ./example
+if go tool gopwt test -mod=vendor -run '^TestSum$' ./example > "$tmp/output"; then
+    echo 'expected TestSum to fail' >&2
+    exit 1
+fi
+grep -Fq '+++ [int] a+b' "$tmp/output" || { cat "$tmp/output" >&2; exit 1; }

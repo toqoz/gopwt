@@ -1,4 +1,4 @@
-// Package assert checks Go expressions in tests. Run go test -toolexec=gopwt
+// Package assert checks Go expressions in tests. Run go tool gopwt test
 // to include intermediate values in failure reports.
 package assert
 
@@ -16,7 +16,7 @@ type testingInterface interface {
 }
 
 // OK reports a test error if ok is false.
-// Run go test -toolexec=gopwt for intermediate values.
+// Run go tool gopwt test for intermediate values.
 func OK(t *testing.T, ok bool, messages ...string) {
 	if !ok {
 		t.Helper()
@@ -32,7 +32,7 @@ func _ok(t testingInterface, ok bool, callerLine string, messages ...string) {
 	t.Helper()
 	msg := `[FAIL Assertion] ` + callerLine + `
 
-Run go test -toolexec=gopwt to show intermediate values.
+Run go tool gopwt test or go test -toolexec=gopwt to show intermediate values.
 `
 
 	if len(messages) > 0 {

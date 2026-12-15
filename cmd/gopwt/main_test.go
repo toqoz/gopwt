@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,7 +17,7 @@ func TestToolExec(t *testing.T) {
 	}
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPWT_DEBUG", "")
-	exe := filepath.Join(t.TempDir(), "gopwt")
+	exe := filepath.Join(t.TempDir(), "gopwt with spaces")
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}
@@ -24,27 +25,27 @@ func TestToolExec(t *testing.T) {
 		t.Fatalf("building gopwt: %v\n%s", err, out)
 	}
 	tool := "-toolexec=\"" + exe + "\""
-	run := func(fail bool, flags ...string) string {
+	run := func(binary string, status int, flags ...string) string {
 		t.Helper()
 		args := append([]string{"test", "-count=1", "-v"}, flags...)
 		args = append(args, "./testdata/sample")
-		cmd := exec.Command("go", args...)
+		cmd := exec.Command(binary, args...)
 		out, err := cmd.CombinedOutput()
-		if (err != nil) != fail || strings.Count(string(out), "sample initialized") != 1 {
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != status || strings.Count(string(out), "sample initialized") != 1 {
 			t.Fatalf("%s: %v\n%s", cmd, err, out)
 		}
 		return string(out)
 	}
-	const hint = "Run go test -toolexec=gopwt"
+	const hint = "Run go tool gopwt test"
 	plain := func() {
 		t.Helper()
-		out := run(true, "-run=^TestFailure$")
+		out := run("go", 1, "-run=^TestFailure$")
 		if !strings.Contains(out, hint) || strings.Contains(out, "+++ [int]") {
 			t.Fatalf("unexpected plain assertion output:\n%s", out)
 		}
 	}
 	plain()
-	out := run(true, tool)
+	out := run("go", 1, tool)
 	for _, s := range []string{
 		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
 		"--- PASS: TestRecover", "--- PASS: TestGenericArray", "--- [int] 810", "--- [int] 811",
@@ -70,12 +71,45 @@ func TestToolExec(t *testing.T) {
 		}
 	}
 	plain()
+
+	// Only the command prefix changes. Compare the complete diagnostics
+	// before testing prints the elapsed time.
+	const selectFailure = "-run=^TestFailure$"
+	direct, _, _ := strings.Cut(run("go", 1, tool, selectFailure), "--- FAIL: TestFailure (")
+	sub, _, _ := strings.Cut(run(exe, 1, selectFailure), "--- FAIL: TestFailure (")
+	if !strings.Contains(direct, "+++ [int] Add(got, 2)") || direct != sub {
+		t.Fatalf("direct output:\n%s\nsubcommand output:\n%s", direct, sub)
+	}
+	run(exe, 0, "-run=^TestEvaluation$")
+	cmd := exec.Command(exe, "test", "-count=invalid")
+	if out, err := cmd.CombinedOutput(); cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), "-count") {
+		t.Fatalf("expected go test usage error, got %v\n%s", err, out)
+	}
+
 	t.Run("legacy examples", func(t *testing.T) { testExamples(t, tool) })
 
 	// Include an ordinary .go file, so the compiler also receives Go's
 	// generated coverage inputs alongside the original test files.
-	out = run(true, tool, "-cover", "-run=^TestFailure$")
+	out = run("go", 1, tool, "-cover", "-run=^TestFailure$")
 	if !strings.Contains(out, "+42") || !strings.Contains(out, "coverage:") || strings.Contains(out, "TestExternal") {
 		t.Errorf("unexpected -cover -run output:\n%s", out)
+	}
+}
+
+func TestTestArgs(t *testing.T) {
+	const exe = "C:\\Program Files\\gopwt.exe"
+	const flag = "-toolexec=\"" + exe + "\""
+	for _, tc := range []struct{ args, want []string }{
+		{nil, []string{"test", flag}},
+		{[]string{"-C", "my project", "./..."}, []string{"test", "-C", "my project", flag, "./..."}},
+		{[]string{"-C=dir", "-json"}, []string{"test", "-C=dir", flag, "-json"}},
+		{[]string{"--C", "dir"}, []string{"test", "--C", "dir", flag}},
+		{[]string{"-C"}, []string{"test", "-C"}},
+		{[]string{".", "-args", "-C", "a b"}, []string{"test", flag, ".", "-args", "-C", "a b"}},
+	} {
+		got, err := testArgs(exe, tc.args)
+		if err != nil || !slices.Equal(got, tc.want) {
+			t.Errorf("testArgs(%q) = %q, %v, want %q", tc.args, got, err, tc.want)
+		}
 	}
 }

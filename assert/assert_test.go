@@ -38,7 +38,7 @@ func TestOK(t *testing.T) {
 	}
 	errorArgs := []interface{}{`[FAIL Assertion] caller line
 
-Run go test -toolexec=gopwt to show intermediate values.
+Run go tool gopwt test or go test -toolexec=gopwt to show intermediate values.
 `}
 	if !reflect.DeepEqual(td.errorCalledWith, errorArgs) {
 
@@ -55,7 +55,7 @@ func TestOKWithAssertionMessage(t *testing.T) {
 	}
 	expected := []interface{}{`[FAIL Assertion] caller line
 
-Run go test -toolexec=gopwt to show intermediate values.
+Run go tool gopwt test or go test -toolexec=gopwt to show intermediate values.
 
 AssertionMessage:
 	- dummy message`}
@@ -82,7 +82,7 @@ func TestRequired(t *testing.T) {
 	}
 	expected := []interface{}{`[FAIL Assertion] caller line
 
-Run go test -toolexec=gopwt to show intermediate values.
+Run go tool gopwt test or go test -toolexec=gopwt to show intermediate values.
 `}
 	if !reflect.DeepEqual(td.errorCalledWith, expected) {
 
@@ -108,7 +108,7 @@ func TestRequiredWithAssertionMessage(t *testing.T) {
 	}
 	errorArgs := []interface{}{`[FAIL Assertion] caller line
 
-Run go test -toolexec=gopwt to show intermediate values.
+Run go tool gopwt test or go test -toolexec=gopwt to show intermediate values.
 
 AssertionMessage:
 	- dummy message`}
