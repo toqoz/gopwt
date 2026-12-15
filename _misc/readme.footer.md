@@ -1,25 +1,27 @@
 
-`assert.OK` reports a failure and continues. `assert.Require` reports the
-failure and skips the rest of the test. Both accept optional messages.
-See [more examples](_example/main_test.go) for strings, channels, structs
-and nested calls.
-
 ## Running tests
 
+`go tool -n gopwt` prints the path to the wrapper built for your module.
+Resolve it once per test command to use the version in `go.mod` without
+installing a binary on your `PATH`.
+
 ```sh
+go test -toolexec="$(go tool -n gopwt)" -race -cover -run TestSum ./...
+```
+
+For a shorter command, install the wrapper from your module and put the
+binary on your `PATH`. Reinstall it when you update gopwt or change Go
+toolchains.
+
+```sh
+go install github.com/ToQoz/gopwt/cmd/gopwt
 go test -toolexec=gopwt ./...
-go test -toolexec=gopwt -race -cover -run TestSum ./...
 ```
 
 Plain `go test` still checks every assertion. It reports the caller and
-messages without intermediate values. To enable the wrapper in a project
-shell, add `-toolexec=gopwt` to `GOFLAGS`. This also applies to other Go
-commands that accept the flag.
-
-To migrate, remove `gopwt.Empower()` and the root `gopwt` import. Delete
-`TestMain` if it only launched gopwt. Keep any setup specific to your tests.
-Drop `-testdata` and `GOPWT_OFF`. Tests run in their usual package directory
-and use ordinary Go test data. Omit `-toolexec` to disable instrumentation.
+messages without intermediate values. To enable the installed wrapper in
+a project shell, add `-toolexec=gopwt` to `GOFLAGS`. This also applies to
+other Go commands that accept the flag.
 
 ## How it works
 
@@ -50,7 +52,8 @@ when the compiler runs. Use `go test -a` to force a rebuild if needed.
 go build -o ./gopwt ./cmd/gopwt
 go test -toolexec="$PWD/gopwt" ./...
 make test-integration
+make gen-readme
 ```
 
-The tests in [the example package](_example) intentionally fail to show
-the diagnostics.
+`make gen-readme` runs the intentionally failing tests in [the example
+package](_example) to regenerate the examples and their output.

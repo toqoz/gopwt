@@ -3,20 +3,19 @@
 Power assertions for Go. Write an ordinary Go expression and see the values
 that led to a failure, including calls, arithmetic and comparisons.
 
+[Migration guide for existing projects](docs/migration.md)
+
 ## Getting started
 
-Use Go 1.25 or later. From your module, install the assertion package and
-the compiler wrapper at the same revision. The older v2.1.0 tag predates the
-wrapper, so select the branch explicitly.
+Use Go 1.25 or later. From your module, register the compiler wrapper in
+`go.mod`. The `v2.1.0` release predates the wrapper. This command pins the
+wrapper and assertion library to the same revision.
 
 ```sh
-go get github.com/ToQoz/gopwt/assert@master
-go install github.com/ToQoz/gopwt/cmd/gopwt
+go get -tool github.com/ToQoz/gopwt/cmd/gopwt@a846e80af46e
 ```
 
-Put the installed `gopwt` binary on your `PATH`. Use the same Go toolchain
-for installation and testing so the wrapper can read compiler export data.
-Add a test in a `*_test.go` file.
+Add this test to `main_test.go`, adjusting the package name if needed.
 
 ```go
 package example
