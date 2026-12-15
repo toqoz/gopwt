@@ -57,18 +57,27 @@ The message still runs on a passing test.
 The numeric arguments to `Compare` and `Capture` are byte offsets in the
 original assertion. The [recorder](../assert/recorder.go) uses them to place
 21 under the first `tt.in`, 42 under `double`, 73 under `tt.want` and
-`false` under `==`. It can produce a diff for a top-level `==` or
-`reflect.DeepEqual` when it has both operands. The left operand is the
-**got** side and the right is **want**, regardless of the variable names.
+`false` under `==`. The left operand is the **got** side and the right is
+**want**, regardless of the variable names.
 
 Only formatting waits until failure. Reference values retain Go's usual
 sharing semantics, so a recorded slice can show later changes to its elements.
 
+Each function invocation reuses a local recorder for synchronous assertions.
+`Start` clears the previous values and comparisons. A `go` or `defer`
+statement gets its own recorder on every execution, since its report may
+run after the next assertion.
+
 ## Where a value can be recorded
 
 The [compiler wrapper](../cmd/gopwt/compile.go) type-checks the files Go
-selected using the compiler's import configuration. For each direct call
-to `assert.OK` or `assert.Require` in a test file, the
+selected using the compiler's import configuration. It resolves direct
+assertion calls and [local aliases](../cmd/gopwt/aliases.go) initialized
+directly from `assert.OK` or `assert.Require`. It checks variable identity
+across the file, including closures. Any reassignment or address-taking
+disqualifies an alias, even if the write follows the assertion.
+
+For each recognized assertion in a test file, the
 [planner](../cmd/gopwt/plan.go) decides which values to observe. The
 [emitter](../cmd/gopwt/expression.go) applies that plan to a
 [temporary copy](../cmd/gopwt/rewrite.go) of the source.
@@ -82,7 +91,39 @@ require different treatment depending on where the parentheses are.
 | `id(n) == inc()` | Record `n` as an argument to `id`. If `inc` changes `n` from 0 to 1, the input to `id` was 0. A second read on failure would show 1. |
 | `add(n, inc())` | Keep both arguments together. Go leaves the read of `n` relative to `inc()` unspecified. |
 | `ready && check(x)` | Plan each operand separately. The right side records values only if it runs. The same rule applies to `\|\|`. |
-| `n + next()` | If `n` cannot be recorded safely, the result of `next()` can still be recorded. |
+| `n + next() == want` | For integers, bind `n`, `next()` and `want` together and add the saved values. |
+
+### Integer expressions in comparisons
+
+For `assert.OK(t, n+next() == want)`, the wrapper can extend the same
+assignment used for a comparison with a message. Omitting recorder calls,
+the evaluation looks like this.
+
+```go
+test, x, y, expected := t, n, next(), want
+sum := x + y
+assert.OK(test, sum == expected)
+```
+
+This lets Go choose when to read `n` relative to `next()`. The wrapper
+can split nested integer operations if they cannot panic and their types
+are independent of the surrounding expression. It retains calls, indexing
+and conversions as units. For example, it keeps `n/next()` together because
+the divisor might be zero.
+
+### Which comparisons get a diff
+
+gopwt recognizes `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal` and
+`maps.Equal` by operator or function identity. A method named `Equal` may
+implement a different relation.
+
+For a comparison inside `&&` or `||`, the recorder uses the original boolean
+results to decide whether to print a diff. Both operands must be available,
+the comparison must have run and failed, and no enclosing disjunction may
+have succeeded. For example, in `(a == b || ready) && c == d`, if `ready`
+rescues a failed `a == b`, only the failed `c == d` gets a diff. In
+`a == b || c == d`, a failed assertion can show both diffs. The search
+stops at negation, function arguments and other operators.
 
 ### Recording arguments together
 

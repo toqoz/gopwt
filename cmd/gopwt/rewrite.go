@@ -25,7 +25,9 @@ func (p *planner) rewrite(file *token.File, root *ast.File, src []byte) []byte {
 	}
 	h := &helpers{prefix: fmt.Sprintf("%sArgs%d_", name, file.Base()), seen: make(map[int]bool)}
 	var edits []edit
-	dot := false
+	aliases := p.assertionAliases(root)
+	storage := make(map[*ast.BlockStmt]bool)
+	extraImport, dot := false, false
 	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
 		var call *ast.CallExpr
 		delayed, header := false, false
@@ -49,30 +51,40 @@ func (p *planner) rewrite(file *token.File, root *ast.File, src []byte) []byte {
 		}
 		fun := ast.Unparen(call.Fun)
 		fn := function(info, fun)
-		if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != assertPath ||
-			(fn.Name() != "OK" && fn.Name() != "Require") {
+		alias := ""
+		if id, ok := fun.(*ast.Ident); ok && fn == nil {
+			fn = aliases[info.Uses[id]]
+			if fn != nil {
+				alias = id.Name
+			}
+		}
+		if !isAssertion(fn) {
 			return true
 		}
 		qualifier := name + "Pkg."
 		if sel, ok := fun.(*ast.SelectorExpr); ok {
 			qualifier = sel.X.(*ast.Ident).Name + "."
 		} else {
-			dot = true
+			// A local alias may be called where its original import is shadowed.
+			extraImport = true
+			dot = dot || alias == ""
 		}
 
 		h.qualifier = qualifier
 		start, end := file.Offset(call.Pos()), file.Offset(call.End())
-		id := name
 		var out strings.Builder
-		if header {
-			// Headers only allow a simple statement. Declare storage in the
-			// enclosing function, keeping recover() in its original frame.
-			id += fmt.Sprint(start)
-			at := file.Offset(enclosingBody(stack).Lbrace) + 1
-			edits = append(edits, edit{at, at, fmt.Sprintf("var %s %sRecorder;", id, qualifier)})
-		} else {
-			// A go or defer statement needs fresh storage each time around a loop.
-			fmt.Fprintf(&out, "{var %s %sRecorder;", id, qualifier)
+		if !header {
+			out.WriteByte('{')
+		}
+		if delayed {
+			// Each go or defer may outlive the next assertion, even in a loop.
+			fmt.Fprintf(&out, "var %s %sRecorder;", name, qualifier)
+		} else if body := enclosingBody(stack); !storage[body] {
+			// Start resets the recorder. Reuse one stack slot per function
+			// invocation, including in headers that allow only a simple statement.
+			storage[body] = true
+			at := file.Offset(body.Lbrace) + 1
+			edits = append(edits, edit{at, at, fmt.Sprintf("var %s %sRecorder;", name, qualifier)})
 		}
 		loc, prefix := "", ""
 		if delayed {
@@ -83,19 +95,23 @@ func (p *planner) rewrite(file *token.File, root *ast.File, src []byte) []byte {
 		e := expression{
 			file: file, info: info, helpers: h, src: src,
 			start: start, cursor: file.Offset(call.Fun.End()),
-			name: "&" + id, qualifier: qualifier,
+			name: "&" + name, qualifier: qualifier,
 		}
 		o := p.plan(call.Args[1], p.lastEffect(call.Args[1:]...), false)
-		e.comparison(call.Args[1])
+		e.comparisons(call.Args[1], token.ILLEGAL, nil)
 		if kind := p.binding(call, o, header); kind != inline {
-			e.bind(call, o, kind, id, fn.Name(), prefix)
+			e.bind(call, o, kind, name, fn.Name(), prefix)
 		} else {
 			out.WriteString(prefix)
 			fmt.Fprintf(&e.out, ".%s", fn.Name())
 			e.emit(o)
 			e.writeUntil(call.End())
 		}
-		fmt.Fprintf(&out, "%s.Start(%q,%q)", id, string(src[start:end]), loc)
+		fmt.Fprintf(&out, "%s.Start(%q,%q", name, string(src[start:end]), loc)
+		if alias != "" {
+			fmt.Fprintf(&out, ",%s", alias)
+		}
+		out.WriteByte(')')
 		out.Write(e.setup.Bytes())
 		out.Write(e.out.Bytes())
 		if !header {
@@ -113,11 +129,13 @@ func (p *planner) rewrite(file *token.File, root *ast.File, src []byte) []byte {
 	if len(edits) == 0 {
 		return nil
 	}
-	if dot {
-		// Generated helpers must not resolve to locals in dot-importing files.
+	if extraImport {
+		// Generated helpers must not resolve to local variables.
 		at := file.Offset(root.Name.End())
 		edits = append(edits, edit{at, at, fmt.Sprintf(";import %sPkg %q", name, assertPath)})
-		edits = append(edits, edit{len(src), len(src), "\nvar _ = OK\n"})
+		if dot {
+			edits = append(edits, edit{len(src), len(src), "\nvar _ = OK\n"})
+		}
 	}
 	sort.SliceStable(edits, func(i, j int) bool {
 		if edits[i].start == edits[j].start {

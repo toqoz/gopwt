@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"strings"
 )
 
@@ -34,12 +35,10 @@ func (p *planner) binding(call *ast.CallExpr, root *observation, header bool) bi
 	if !ok || x.Op.Precedence() != token.EQL.Precedence() || len(root.children) != 2 {
 		return fallback
 	}
-	if !needsBinding(root.children[0]) && !needsBinding(root.children[1]) {
-		return fallback
-	}
 	if p.mayPanic(x) && len(call.Args) > 2 {
 		return fallback
 	}
+	needed := false
 	for _, o := range root.children {
 		if o.mode == constantValue {
 			continue
@@ -54,8 +53,34 @@ func (p *planner) binding(call *ast.CallExpr, root *observation, header bool) bi
 		if o.mode == descend {
 			return fallback
 		}
+		if p.splitInteger(o) || needsBinding(o) {
+			needed = true
+		}
+	}
+	if !needed {
+		return fallback
 	}
 	return bindOperands
+}
+
+// For n + next() == want, bind n, next() and want together. Rebuild
+// only integer operations that cannot panic and need no contextual typing.
+// Keep calls, indexing, conversions and other expressions as whole operands.
+func (p *planner) splitInteger(o *observation) bool {
+	x, ok := o.expr.(*ast.BinaryExpr)
+	if !ok || len(o.children) != 2 || o.mode == constantValue || p.mayPanic(x) {
+		return false
+	}
+	typ, ok := p.info.TypeOf(x).Underlying().(*types.Basic)
+	if !ok || typ.Info()&types.IsInteger == 0 || p.needsContext(x) {
+		return false
+	}
+	for _, ch := range o.children {
+		if p.splitInteger(ch) || needsBinding(ch) {
+			o.split = true
+		}
+	}
+	return o.split
 }
 
 // Keep source locations for multiline arguments and restore the assertion's
@@ -89,7 +114,14 @@ func (e *expression) bind(call *ast.CallExpr, root *observation, kind binding, i
 		return name
 	}
 	t := bind(call.Args[0], nil)
-	operand := func(arg ast.Expr, o *observation) string {
+	var operand func(ast.Expr, *observation) string
+	operand = func(arg ast.Expr, o *observation) string {
+		if o.split {
+			node := o.expr.(*ast.BinaryExpr)
+			left := operand(node.X, o.children[0])
+			right := operand(node.Y, o.children[1])
+			return fmt.Sprintf("%sCapture(%s,%d,%s %s %s)", e.qualifier, e.name, e.pos(node), left, node.Op, right)
+		}
 		if o.mode == constantValue {
 			e.emit(o)
 			return "(" + string(e.src[e.file.Offset(arg.Pos()):e.file.Offset(arg.End())]) + ")"

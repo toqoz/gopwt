@@ -46,9 +46,10 @@ func TestToolExec(t *testing.T) {
 	}
 	plain()
 	out := run("go", 1, tool)
+	testCommonReports(t, out)
 	for _, s := range []string{
 		"plan_test.go:102: [FAIL Assertion]", "plan_test.go:107: [FAIL Assertion]", "-80\n        +71",
-		"--- PASS: TestContextualBinding", "--- PASS: TestBinding", "--- PASS: TestTrace", "+++ [int] got\n", "-92\n        +86",
+		"--- PASS: TestAliasWrites", "--- PASS: TestContextualBinding", "--- PASS: TestBinding", "--- PASS: TestTrace", "+++ [int] got\n", "-92\n        +86",
 		"+++ [int] tt.want", "-42\n        +73", "+++ [int] got+double(tt.in)",
 		"--- PASS: TestOrder", "+++ [time.Duration] 1<<shift", "+3.141592653589793", "+0.30000000000000004",
 		"--- PASS: TestEvaluation", "--- PASS: TestSemantics", "--- PASS: TestShadowing",
@@ -85,14 +86,16 @@ func TestToolExec(t *testing.T) {
 
 	observations := func(binary string) []string {
 		var values []string
-		for line := range strings.SplitSeq(run(binary, 0, "-run=^Test(Order|Trace)$"), "\n") {
+		// TestArithmetic fails deliberately so either valid outcome of
+		// TestArithmeticOrder can be compared without assuming a read order.
+		for line := range strings.SplitSeq(run(binary, 1, "-run=^Test(Order|Trace|Arithmetic|ArithmeticOrder)$"), "\n") {
 			if strings.HasPrefix(line, "observed ") {
 				values = append(values, line)
 			}
 		}
 		return values
 	}
-	if normal, powered := observations("go"), observations(exe); len(normal) != 13 || !slices.Equal(normal, powered) {
+	if normal, powered := observations("go"), observations(exe); len(normal) != 14 || !slices.Equal(normal, powered) {
 		t.Fatalf("plain results %v changed to %v", normal, powered)
 	}
 

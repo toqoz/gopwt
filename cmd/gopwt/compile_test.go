@@ -62,6 +62,32 @@ func TestInstrument(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Thousands of address-taken recorders in one frame can make the
+	// compiler's stack maps grow quadratically. Keep one per invocation,
+	// with separate storage for each delayed assertion.
+	many := filepath.Join(dir, "many_test.go")
+	in = `package sample
+import ("testing"; "github.com/ToQoz/gopwt/v3/assert")
+func TestMany(t *testing.T) {
+	` + strings.Repeat("assert.OK(t, true)\n", 100) + `
+	if assert.OK(t, true); true {}
+	func() { assert.OK(t, true) }()
+	defer assert.OK(t, true)
+	go assert.OK(t, true)
+}`
+	if err := os.WriteFile(many, []byte(in), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args[len(args)-1] = many
+	repeated, err := instrument(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated := string(repeated[len(args)-1])
+	if n, calls := strings.Count(generated, "assert.Recorder"), strings.Count(generated, ".Start("); n != 4 || calls != 104 {
+		t.Errorf("generated %d recorders and %d calls, want 4 and 104", n, calls)
+	}
+
 	// Let the compiler report syntax and type errors against original files.
 	bad := filepath.Join(dir, "bad_test.go")
 	args[len(args)-1] = bad

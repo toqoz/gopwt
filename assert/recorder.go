@@ -3,6 +3,7 @@ package assert
 import (
 	"fmt"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -17,27 +18,39 @@ type posValuePair struct {
 	hidden bool
 }
 
-// Recorder belongs to one evaluation of an assertion. Offsets count bytes in
-// the original call, not hits. Short-circuited operands leave no record.
-type Recorder struct {
-	location          string
-	source            string
+type comparison struct {
 	got, want         int
 	gotExpr, wantExpr string
-	values            []posValuePair
+	whenFalse         []int
+}
+
+// Recorder belongs to one evaluation of an assertion. Offsets count bytes in
+// the original call. Each logical branch can have its own comparison.
+type Recorder struct {
+	location, source string
+	comparison
+	branches []comparison
+	values   []posValuePair
 }
 
 // Start resets the local Recorder for a single evaluation. Generated code
 // evaluates this receiver before it evaluates any of the original arguments.
-func (r *Recorder) Start(source, location string) *Recorder {
-	*r = Recorder{source: source, location: location, got: -1, want: -1}
+// An optional function value keeps local aliases used even if the only
+// reference was the call we replaced, including in a statement header.
+func (r *Recorder) Start(source, location string, _ ...func(*testing.T, bool, ...string)) *Recorder {
+	*r = Recorder{source: source, location: location, comparison: comparison{got: -1, want: -1}}
 	return r
 }
 
-// Compare identifies the operands of == or reflect.DeepEqual.
-func (r *Recorder) Compare(got int, gotExpr string, want int, wantExpr string) *Recorder {
-	r.got, r.gotExpr = got, gotExpr
-	r.want, r.wantExpr = want, wantExpr
+// Compare describes an equality and the results that must all be false
+// for its diff to explain the failure.
+func (r *Recorder) Compare(got int, gotExpr string, want int, wantExpr string, whenFalse ...int) *Recorder {
+	c := comparison{got: got, gotExpr: gotExpr, want: want, wantExpr: wantExpr, whenFalse: whenFalse}
+	if len(whenFalse) == 0 {
+		r.comparison = c
+	} else {
+		r.branches = append(r.branches, c)
+	}
 	return r
 }
 
@@ -95,7 +108,6 @@ func (r *Recorder) report(messages []string) string {
 func (r *Recorder) render(messages []string, width int, color bool) string {
 	sort.Slice(r.values, func(i, j int) bool { return r.values[i].pos < r.values[j].pos })
 	var out strings.Builder
-	var got, want *posValuePair
 	values := r.values
 	start := 0
 	display := func(s string) string { return strings.ReplaceAll(s, "\t", "    ") }
@@ -105,12 +117,6 @@ func (r *Recorder) render(messages []string, width int, color bool) string {
 		for len(values) > 0 && values[0].pos < start+len(line) {
 			v := &values[0]
 			values = values[1:]
-			if v.pos == r.got {
-				got = v
-			}
-			if v.pos == r.want {
-				want = v
-			}
 			if v.hidden {
 				continue
 			}
@@ -140,9 +146,40 @@ func (r *Recorder) render(messages []string, width int, color bool) string {
 			fmt.Fprintln(&out, "    - "+msg)
 		}
 	}
-	if got != nil && want != nil {
-		d := diff(want.value, r.wantExpr, got.value, r.gotExpr, color)
-		out.WriteString(d)
+	if r.got >= 0 {
+		r.writeDiff(&out, r.comparison, color)
+	}
+	for _, branch := range r.branches {
+		r.writeDiff(&out, branch, color)
 	}
 	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// Rendering has already sorted the observations by source offset.
+func (r *Recorder) at(pos int) *posValuePair {
+	i := sort.Search(len(r.values), func(i int) bool { return r.values[i].pos >= pos })
+	if i == len(r.values) || r.values[i].pos != pos {
+		return nil
+	}
+	return &r.values[i]
+}
+
+func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool) {
+	for _, pos := range c.whenFalse {
+		v := r.at(pos)
+		if v == nil {
+			return // skipped or unavailable
+		}
+		if k, ok := v.value.(constantValue); ok {
+			if k.repr != "false" {
+				return
+			}
+		} else if b := reflect.ValueOf(v.value); b.Kind() != reflect.Bool || b.Bool() {
+			return
+		}
+	}
+	got, want := r.at(c.got), r.at(c.want)
+	if got != nil && want != nil {
+		out.WriteString(diff(want.value, c.wantExpr, got.value, c.gotExpr, color))
+	}
 }

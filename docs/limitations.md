@@ -6,18 +6,32 @@ to `assert.OK` and `assert.Require`.
 
 ## No diagram
 
-The wrapper looks for a direct assertion call in a `*_test.go` file.
-Assigning the function to a variable hides that call from the wrapper.
+A local alias initialized directly from `assert.OK` or `assert.Require` can
+produce the same diagram as a direct call.
 
 ```go
 got, want := 3, 5
 check := assert.OK
-check(t, got == want)     // Plain failure
-assert.OK(t, got == want) // Diagram and diff
+check(t, got == want) // Diagram and diff
 ```
 
+If the function can change, gopwt leaves the call alone. For example,
+this assertion has plain output even when `fatal` is false.
+
+```go
+check := assert.OK
+if fatal {
+    check = assert.Require
+}
+check(t, got == want)
+```
+
+Taking the address of `check`, assigning to it inside a closure, or
+receiving the function as a parameter also prevents static resolution.
+Package variables, variables of a defined function type and chains such
+as `second := check` are left alone.
 An import alias such as `import check "github.com/ToQoz/gopwt/v3/assert"`
-works. In that case `check.OK(t, got == want)` is still a direct call.
+works because `check.OK(t, got == want)` is a direct call.
 
 These calls also produce plain failures, even with the wrapper enabled.
 
@@ -45,17 +59,19 @@ when a test helper accepts a `bool` and calls `assert.OK(t, ok)` inside it.
 Keep the comparison in the assertion, or pass both values to the helper
 and compare them there.
 
-## Values but no diff
+## When a diff appears
 
-A diff needs a top-level `==` or `reflect.DeepEqual` and both operand values.
-For example, with `got, want := 3, 5` the following assertions all fail.
+A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
+`slices.Equal`, `bytes.Equal` and `maps.Equal`. For example, with
+`got, want := 3, 5` the following assertions all fail.
 
-| Assertion | What the diagram shows |
+| Assertion | What the report shows |
 | --- | --- |
-| `assert.OK(t, got > want)` | Both numbers and `false`. The operator is `>`. |
-| `assert.OK(t, ready && got == want)` with `ready == true` | Both numbers. The equality is nested inside `&&`. |
+| `assert.OK(t, got > want)` | Both numbers and `false`. Ordering comparisons have no diff. |
+| `assert.OK(t, ready && got == want)` with `ready == true` | A diff for `got == want`. |
 | The same assertion with `ready == false` | Only `ready` and the result of `&&`. Go skipped the comparison. |
-| `assert.OK(t, slices.Equal(a, b))` with `a := []int{3}` and `b := []int{5}` | Both slices and the call result. A custom equality function also gets a diagram without a diff. |
+| `assert.OK(t, got == want \|\| got == 7)` | Both comparisons failed. The report shows two diffs. |
+| `assert.OK(t, slices.Equal(a, b))` with `a := []int{3}` and `b := []int{5}` | Both slices and a diff. A user-defined `Equal` function gets a diagram without a diff. |
 | `if assert.OK(t, got == twice(2)); ready { … }` where `twice(2)` returns 4 | The call result and `false`. The header has no room for the assignment that would save `got` alongside the call. Put the assertion on its own line before the `if` to see both operands. |
 
 Even a top-level `==` can lose the diff. In this example the operands
@@ -82,34 +98,52 @@ inline message works [without losing the diff](instrumentation.md#a-comparison-w
 
 ## A missing intermediate value
 
+Compare two integer expressions that differ by a single operator.
+
 ```go
 n, want := 3, 9
 next := func() int { return 2 }
 assert.OK(t, n+next() == want)
+assert.OK(t, n/next() == want)
 ```
 
-The report shows `next()` (2), the sum (5), `want` (9) and the diff.
+For addition the diagram shows `n`, the result of `next()`, the sum and
+`want`. For division the diff remains, but there is no marker under `n`.
 
 ```text
 assert.OK(t, n+next() == want)
-              ||      |  |
-              ||      |  9
-              ||      false
-              |2
-              5
+             |||      |  |
+             |||      |  9
+             |||      false
+             ||2
+             |5
+             3
 --- [int] want
 +++ [int] n+next()
 @@ -1,1 +1,1@@
 -9
 +5
+
+assert.OK(t, n/next() == want)
+              ||      |  |
+              ||      |  9
+              ||      false
+              |2
+              1
+--- [int] want
++++ [int] n/next()
+@@ -1,1 +1,1@@
+-9
++1
 ```
 
-There is no marker under `n`. Recording it separately would force the read
-ahead of `next()`. If you intend to call `next` first, make that order explicit.
+The wrapper keeps division intact when the divisor could be zero.
+Recording `n` separately would force the read ahead of `next()`. If you
+intend to call `next` first, make that order explicit.
 
 ```go
 v := next()
-assert.OK(t, n+v == want)
+assert.OK(t, n/v == want)
 ```
 
 If `next` changes `n`, choosing an order can change the result.

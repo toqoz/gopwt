@@ -33,6 +33,7 @@ type observation struct {
 	mode        captureMode
 	typeArg     string
 	conditional bool
+	split       bool // perform integer arithmetic on operands bound in the same assignment
 	children    []*observation
 	group       []string // parameter types for a single, simultaneous argument capture
 }
@@ -162,13 +163,25 @@ func (p *planner) plan(expr ast.Expr, last token.Pos, conditional bool) *observa
 	}
 	if tv.Value != nil || tv.IsNil() {
 		// Constant len/cap/unsafe.Sizeof may have unevaluated operands.
+		o.mode = constantValue
 		if conditional {
+			// A skipped path may supply hidden constant metadata but no
+			// diagram markers. Observe boolean results only if evaluated.
 			if tv.Value != nil && types.Identical(types.Default(tv.Type), types.Typ[types.Bool]) {
 				o.mode = captureValue
+				if x, ok := expr.(*ast.BinaryExpr); ok {
+					switch x.Op {
+					case token.LAND, token.LOR:
+						p.children(o, expr, last)
+					case token.EQL:
+						for _, arg := range []ast.Expr{x.X, x.Y} {
+							o.children = append(o.children, &observation{expr: ast.Unparen(arg), mode: constantValue, conditional: true})
+						}
+					}
+				}
 			}
 			return o
 		}
-		o.mode = constantValue
 		if _, ok := expr.(*ast.BinaryExpr); !ok {
 			return o
 		}

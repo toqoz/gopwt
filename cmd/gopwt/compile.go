@@ -101,6 +101,7 @@ func instrument(args []string) (changes map[int][]byte, err error) {
 		}),
 	}
 	info := &types.Info{
+		Defs:   map[*ast.Ident]types.Object{},
 		Uses:   map[*ast.Ident]types.Object{},
 		Scopes: map[ast.Node]*types.Scope{},
 		Types:  map[ast.Expr]types.TypeAndValue{},

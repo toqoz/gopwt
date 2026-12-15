@@ -10,7 +10,8 @@ func TestRecorder(t *testing.T) {
 	for _, v := range []string{"a", "b", "c"} {
 		t.Run(v, func(t *testing.T) {
 			t.Parallel()
-			r := Recorder{source: source, got: -1, want: -1}
+			var r Recorder
+			r.Start(source, "")
 			r.record(strings.Index(source, "want"), v)
 			r.record(strings.Index(source, "値"), 3)
 			r.record(strings.Index(source, "+"), 4)

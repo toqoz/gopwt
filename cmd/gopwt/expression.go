@@ -21,7 +21,7 @@ type expression struct {
 	start, cursor   int
 	name, qualifier string
 	setup, out      bytes.Buffer
-	got, want       ast.Expr
+	operands        map[ast.Expr]bool
 }
 
 func (e *expression) pos(expr ast.Expr) int {
@@ -40,32 +40,77 @@ func (e *expression) pos(expr ast.Expr) int {
 	return e.file.Offset(p) - e.start
 }
 
-func (e *expression) comparison(expr ast.Expr) {
-	switch x := ast.Unparen(expr).(type) {
+// Follow positive logical operands only. A comparison inside !, a function
+// argument or another comparison need not explain the assertion failure.
+func (e *expression) comparisons(expr ast.Expr, parent token.Token, guards []int) {
+	expr = ast.Unparen(expr)
+	var got, want ast.Expr
+	switch x := expr.(type) {
 	case *ast.BinaryExpr:
-		if x.Op == token.EQL {
-			e.got, e.want = x.X, x.Y
+		switch x.Op {
+		case token.LAND, token.LOR:
+			// A failed operand makes its entire conjunction false. Only
+			// an enclosing disjunction can rescue it, as in (a == b || ok) && c.
+			// A chain of ORs needs one check at its outermost node.
+			if x.Op == token.LOR && parent == token.LAND {
+				guards = append(guards, e.pos(x))
+			}
+			e.comparisons(x.X, x.Op, guards)
+			e.comparisons(x.Y, x.Op, guards)
+			return
+		case token.EQL:
+			got, want = x.X, x.Y
 		}
 	case *ast.CallExpr:
-		fn := function(e.info, x.Fun)
-		if fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "reflect" && fn.Name() == "DeepEqual" && len(x.Args) == 2 {
-			e.got, e.want = x.Args[0], x.Args[1]
+		if len(x.Args) == 2 && equality(e.info, x.Fun) {
+			got, want = x.Args[0], x.Args[1]
 		}
 	}
-	if e.got == nil {
+	if got == nil {
 		return
 	}
+	if e.operands == nil {
+		e.operands = make(map[ast.Expr]bool)
+	}
+	e.operands[ast.Unparen(got)] = true
+	e.operands[ast.Unparen(want)] = true
 	label := func(x ast.Expr) string {
 		s := string(e.src[e.file.Offset(x.Pos()):e.file.Offset(x.End())])
 		return strings.ReplaceAll(s, "\n", "\\n")
 	}
-	fmt.Fprintf(&e.setup, ".Compare(%d,%q,%d,%q)", e.pos(e.got), label(e.got), e.pos(e.want), label(e.want))
-	e.got, e.want = ast.Unparen(e.got), ast.Unparen(e.want)
+	fmt.Fprintf(&e.setup, ".Compare(%d,%q,%d,%q", e.pos(got), label(got), e.pos(want), label(want))
+	if parent != token.ILLEGAL {
+		fmt.Fprintf(&e.setup, ",%d", e.pos(expr))
+		for _, guard := range guards {
+			fmt.Fprintf(&e.setup, ",%d", guard)
+		}
+	}
+	e.setup.WriteByte(')')
+}
+
+// Resolve the function object, including explicitly instantiated generics.
+// A user-defined Equal method can implement a different relation.
+func equality(info *types.Info, fun ast.Expr) bool {
+	switch v := ast.Unparen(fun).(type) {
+	case *ast.IndexExpr:
+		fun = v.X
+	case *ast.IndexListExpr:
+		fun = v.X
+	}
+	fn := function(info, fun)
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+	switch fn.Pkg().Path() + "." + fn.Name() {
+	case "reflect.DeepEqual", "slices.Equal", "bytes.Equal", "maps.Equal":
+		return true
+	}
+	return false
 }
 
 // Constants must stay in context. Passing e.g. 1<<63 or nil to a generic
 // function can change its type or fail to compile. Only emit display data.
-func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue) {
+func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue, hidden bool) {
 	typ, repr := "<nil>", "<nil>"
 	if v := tv.Value; v != nil {
 		typ = types.TypeString(types.Default(tv.Type), (*types.Package).Name)
@@ -90,8 +135,8 @@ func (e *expression) constant(expr ast.Expr, tv types.TypeAndValue) {
 	}
 	_, literal := expr.(*ast.BasicLit)
 	// Single-line literals already appear in the source. Keep them for diffs.
-	if literal && !strings.Contains(repr, "\\n") {
-		if expr != e.got && expr != e.want {
+	if hidden || literal && !strings.Contains(repr, "\\n") {
+		if !e.operands[expr] {
 			return
 		}
 		fmt.Fprintf(&e.setup, ".Literal(%d,%q,%q)", e.pos(expr), typ, repr)
@@ -110,7 +155,7 @@ func (e *expression) emit(o *observation) {
 	expr := o.expr
 	switch o.mode {
 	case constantValue:
-		e.constant(expr, e.info.Types[expr])
+		e.constant(expr, e.info.Types[expr], o.conditional)
 	case captureValue, capturePointer:
 		e.writeUntil(expr.Pos())
 		helper := "Capture"
