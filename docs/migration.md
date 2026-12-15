@@ -1,4 +1,4 @@
-# Migrating from `gopwt.Empower`
+# Migrating to gopwt v3
 
 Keep your `assert.OK` and `assert.Require` calls, including their messages.
 Use `go tool gopwt test` to enable power assertions. The wrapper requires
@@ -19,19 +19,33 @@ func TestMain(m *testing.M) {
 
 If `TestMain` also sets up fixtures or cleans up resources, keep it and
 remove only the call to `gopwt.Empower()`. Remove the root
-`github.com/ToQoz/gopwt` import. Keep `github.com/ToQoz/gopwt/assert`.
+`github.com/ToQoz/gopwt` import.
 
-## Update the module
+## Update imports and dependencies
 
-Follow the [setup instructions](../README.md#getting-started) to register
-the wrapper in `go.mod`. You can skip adding the sample test. Run
-`go mod tidy` and commit the changes to `go.mod` and `go.sum` so that CI
-and other developers use the same revision.
+Change the assertion import in your test files. Keep any import aliases.
 
-When upgrading from `v2.1.0+incompatible`, Go may print `downgraded`.
-That tag predates `go.mod`. Go assigns the new revision a `v1.3.1-0.…`
-pseudo-version on the existing module path. Check `go.mod` for the
-`tool github.com/ToQoz/gopwt/cmd/gopwt` line.
+```diff
+- "github.com/ToQoz/gopwt/assert"
++ "github.com/ToQoz/gopwt/v3/assert"
+```
+
+If you tried the pre-v3 wrapper, first remove its tool entry to avoid
+registering two commands called `gopwt`.
+
+```sh
+go mod edit -droptool=github.com/ToQoz/gopwt/cmd/gopwt
+```
+
+Register the v3 wrapper and update your module dependencies.
+
+```sh
+go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
+go mod tidy
+```
+
+Commit `go.mod` and `go.sum`. Go tracks v3 separately from the older
+module path, so a dependency can still use the earlier release.
 
 ## Update test commands
 

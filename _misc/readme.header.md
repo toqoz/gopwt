@@ -8,11 +8,10 @@ that led to a failure, including calls, arithmetic and comparisons.
 ## Getting started
 
 Use Go 1.25 or later. From your module, register the compiler wrapper in
-`go.mod`. The `v2.1.0` release predates the wrapper. This command pins the
-wrapper and assertion library to the same revision.
+`go.mod`. The wrapper and assertion library share the same module version.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/cmd/gopwt@f86f90b1282b
+go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
 ```
 
 Add this test to `main_test.go`, adjusting the package name if needed.
@@ -23,5 +22,5 @@ package example
 import (
 	"testing"
 
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )

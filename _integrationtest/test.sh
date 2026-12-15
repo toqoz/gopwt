@@ -14,8 +14,8 @@ cp -R _integrationtest/regression/issue36 "$tmp/client"
 cd "$tmp/client"
 export GOWORK=off
 go mod init example.com/issue36
-go mod edit -require=github.com/ToQoz/gopwt@v0.0.0 -replace="github.com/ToQoz/gopwt=$root"
-go mod edit -tool=github.com/ToQoz/gopwt/cmd/gopwt
+go mod edit -require=github.com/ToQoz/gopwt/v3@v3.0.0 -replace="github.com/ToQoz/gopwt/v3=$root"
+go mod edit -tool=github.com/ToQoz/gopwt/v3/cmd/gopwt
 go mod tidy
 go mod vendor
 go test -mod=vendor -toolexec="$tmp/gopwt" ./...

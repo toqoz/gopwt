@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -49,7 +50,7 @@ func TestInstrument(t *testing.T) {
 	}
 
 	bom := filepath.Join(dir, "bom_test.go")
-	in := "\xef\xbb\xbfpackage sample\nimport (\"testing\"; \"github.com/ToQoz/gopwt/assert\")\nfunc TestBOM(t *testing.T) { assert.OK(t, 1 == 2) }\n"
+	in := "\xef\xbb\xbfpackage sample\nimport (\"testing\"; \"github.com/ToQoz/gopwt/v3/assert\")\nfunc TestBOM(t *testing.T) { assert.OK(t, 1 == 2) }\n"
 	if err := os.WriteFile(bom, []byte(in), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -83,30 +84,30 @@ func TestInstrument(t *testing.T) {
 	}
 }
 
-// Simulate a legacy package and a partly compatible package. The second
-// passes the symbol check but lacks the methods used by generated code.
-func testIncompatibleRuntime(t *testing.T, tool string) {
-	t.Setenv("GOWORK", "off")
+// Exercise the retry with a real compiler and a deliberately broken
+// transformation. The test depends only on the compiler, not a runtime API.
+func TestCompileFallback(t *testing.T) {
+	t.Setenv("GOPWT_DEBUG", "")
 	dir := t.TempDir()
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
+	src := filepath.Join(dir, "p.go")
+	obj := filepath.Join(dir, "p.o")
+	if err := os.WriteFile(src, []byte("package p\nconst Value = 42\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
-	write("go.mod", "module "+assertPath+"\n\ngo 1.25.0\n")
-	write("client_test.go", "package assert_test\nimport (\"testing\"; \""+assertPath+"\")\n"+
-		"func TestClient(t *testing.T) { assert.OK(t, 1 == 1) }\n")
-	for _, tc := range []struct{ extra, diagnostic string }{
-		{"", "missing Recorder"},
-		{"type Recorder struct{}\nfunc Capture(){}\nfunc CaptureAddress(){}\n", "instrumented compile failed"},
-	} {
-		write("assert.go", "package assert\nimport \"testing\"\nfunc OK(t *testing.T, ok bool) { t.Log(\"original called\") }\n"+tc.extra)
-		cmd := exec.Command("go", "test", tool, "-v", "-count=1", ".")
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil || !bytes.Contains(out, []byte(tc.diagnostic)) || !bytes.Contains(out, []byte("original called")) {
-			t.Fatalf("expected %q and a working assertion, got %v\n%s", tc.diagnostic, err, out)
-		}
+	compiler := filepath.Join(runtime.GOROOT(), "pkg", "tool", runtime.GOOS+"_"+runtime.GOARCH, "compile")
+	if runtime.GOOS == "windows" {
+		compiler += ".exe"
+	}
+	cmd := exec.Command(compiler, "-o", obj, src)
+	var log bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &log, &log
+	if err := compile(cmd, map[int][]byte{2: []byte("package p\nconst Value = missing\n")}); err != nil {
+		t.Fatalf("compiling original source: %v\n%s", err, log.String())
+	}
+	if !strings.Contains(log.String(), "instrumented compile failed") || strings.Count(log.String(), "\n") != 1 {
+		t.Errorf("expected one warning, got %q", log.String())
+	}
+	if _, err := os.Stat(obj); err != nil {
+		t.Fatal(err)
 	}
 }

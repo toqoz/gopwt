@@ -4,7 +4,7 @@ package main
 import (
 	"testing"
 
-	. "github.com/ToQoz/gopwt/assert"
+	. "github.com/ToQoz/gopwt/v3/assert"
 )
 
 type myint int

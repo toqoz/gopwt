@@ -21,7 +21,7 @@ If you prefer an installed binary on your `PATH`, install it from your
 module. Reinstall it when you update gopwt or change Go toolchains.
 
 ```sh
-go install github.com/ToQoz/gopwt/cmd/gopwt
+go install github.com/ToQoz/gopwt/v3/cmd/gopwt
 gopwt test ./...
 go test -toolexec=gopwt ./...
 ```
@@ -63,10 +63,10 @@ after := inc()
 assert.OK(t, before == after-1)
 ```
 
-If the wrapper cannot parse or type-check a package, the original sources
-go to the compiler. An incompatible wrapper or assertion library produces
-a warning. If generated code fails to compile, gopwt warns and retries
-with the original sources. The original assertions still run.
+If parsing or type checking fails, gopwt passes the original sources to
+the compiler. It also warns and skips instrumentation when the wrapper and
+compiler use different Go minor versions. If generated code fails to
+compile, gopwt warns and retries with the original sources.
 
 Set `GOPWT_DEBUG=1` to see why analysis skipped a package and keep
 temporary sources for inspection. Use `go tool gopwt test -a` to force

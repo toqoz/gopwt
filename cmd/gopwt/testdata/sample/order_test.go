@@ -6,7 +6,7 @@ import (
 	"testing"
 	clock "time"
 
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )
 
 type counter struct{ n int }

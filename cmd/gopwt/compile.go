@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const assertPath = "github.com/ToQoz/gopwt/assert"
+const assertPath = "github.com/ToQoz/gopwt/v3/assert"
 
 // instrument returns replacements indexed by compiler argument number.
 func instrument(args []string) (changes map[int][]byte, err error) {
@@ -105,19 +105,9 @@ func instrument(args []string) (changes map[int][]byte, err error) {
 		Scopes: map[ast.Node]*types.Scope{},
 		Types:  map[ast.Expr]types.TypeAndValue{},
 	}
-	checked, err := conf.Check(pkg, fset, files, info)
-	if err != nil {
+	if _, err := conf.Check(pkg, fset, files, info); err != nil {
 		debugSkip(pkg, err)
 		return nil, nil // Never instrument a partially resolved expression.
-	}
-	for _, imp := range checked.Imports() {
-		if imp.Path() == assertPath {
-			for _, name := range []string{"Recorder", "Capture", "CaptureAddress"} {
-				if imp.Scope().Lookup(name) == nil {
-					return nil, fmt.Errorf("incompatible %s (missing %s); use matching versions of assert and gopwt", assertPath, name)
-				}
-			}
-		}
 	}
 	changes = map[int][]byte{}
 	for i, src := range sources {

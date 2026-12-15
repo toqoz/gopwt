@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )
 
 func TestSum(t *testing.T) {

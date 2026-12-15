@@ -8,11 +8,10 @@ that led to a failure, including calls, arithmetic and comparisons.
 ## Getting started
 
 Use Go 1.25 or later. From your module, register the compiler wrapper in
-`go.mod`. The `v2.1.0` release predates the wrapper. This command pins the
-wrapper and assertion library to the same revision.
+`go.mod`. The wrapper and assertion library share the same module version.
 
 ```sh
-go get -tool github.com/ToQoz/gopwt/cmd/gopwt@f86f90b1282b
+go get -tool github.com/ToQoz/gopwt/v3/cmd/gopwt
 ```
 
 Add this test to `main_test.go`, adjusting the package name if needed.
@@ -23,7 +22,7 @@ package example
 import (
 	"testing"
 
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )
 
 func TestSum(t *testing.T) {
@@ -683,7 +682,7 @@ If you prefer an installed binary on your `PATH`, install it from your
 module. Reinstall it when you update gopwt or change Go toolchains.
 
 ```sh
-go install github.com/ToQoz/gopwt/cmd/gopwt
+go install github.com/ToQoz/gopwt/v3/cmd/gopwt
 gopwt test ./...
 go test -toolexec=gopwt ./...
 ```
@@ -725,10 +724,10 @@ after := inc()
 assert.OK(t, before == after-1)
 ```
 
-If the wrapper cannot parse or type-check a package, the original sources
-go to the compiler. An incompatible wrapper or assertion library produces
-a warning. If generated code fails to compile, gopwt warns and retries
-with the original sources. The original assertions still run.
+If parsing or type checking fails, gopwt passes the original sources to
+the compiler. It also warns and skips instrumentation when the wrapper and
+compiler use different Go minor versions. If generated code fails to
+compile, gopwt warns and retries with the original sources.
 
 Set `GOPWT_DEBUG=1` to see why analysis skipped a package and keep
 temporary sources for inspection. Use `go tool gopwt test -a` to force

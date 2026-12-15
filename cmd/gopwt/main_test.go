@@ -85,7 +85,6 @@ func TestToolExec(t *testing.T) {
 	if normal, powered := observations("go"), observations(exe); len(normal) != 4 || !slices.Equal(normal, powered) {
 		t.Fatalf("plain results %v changed to %v", normal, powered)
 	}
-	t.Run("incompatible runtime", func(t *testing.T) { testIncompatibleRuntime(t, tool) })
 
 	// Only the command prefix changes. Compare the complete diagnostics
 	// before testing prints the elapsed time.

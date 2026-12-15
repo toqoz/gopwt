@@ -1,4 +1,4 @@
-module github.com/ToQoz/gopwt
+module github.com/ToQoz/gopwt/v3
 
 go 1.25.0
 
@@ -17,4 +17,4 @@ require (
 	golang.org/x/text v0.19.0 // indirect
 )
 
-tool github.com/ToQoz/gopwt/cmd/gopwt
+tool github.com/ToQoz/gopwt/v3/cmd/gopwt

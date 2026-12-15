@@ -109,6 +109,11 @@ func run(tool string, args []string) error {
 	if len(changes) == 0 {
 		return cmd.Run()
 	}
+	return compile(cmd, changes)
+}
+
+func compile(cmd *exec.Cmd, changes map[int][]byte) error {
+	args := cmd.Args[1:]
 	debug := os.Getenv("GOPWT_DEBUG") != ""
 	dir, err := os.MkdirTemp(workDir(args, debug), "gopwt-*")
 	if err != nil {
@@ -119,7 +124,7 @@ func run(tool string, args []string) error {
 	} else {
 		fmt.Fprintln(os.Stderr, "gopwt: keeping instrumented files in", dir)
 	}
-	instrumented := exec.Command(tool, args...)
+	instrumented := exec.Command(cmd.Path, args...)
 	for i, content := range changes {
 		path := filepath.Join(dir, filepath.Base(args[i]))
 		if err := os.WriteFile(path, content, 0600); err != nil {
@@ -164,7 +169,7 @@ func workDir(args []string, debug bool) string {
 
 func fallback(cmd *exec.Cmd, reason error) error {
 	first, _, _ := strings.Cut(reason.Error(), "\n")
-	fmt.Fprintln(os.Stderr, "gopwt: compiling original sources:", first)
+	fmt.Fprintln(cmd.Stderr, "gopwt: compiling original sources:", first)
 	return cmd.Run()
 }
 

@@ -3,7 +3,7 @@ package dont_parse_testdata
 import (
 	"testing"
 
-	"github.com/ToQoz/gopwt/assert"
+	"github.com/ToQoz/gopwt/v3/assert"
 )
 
 func TestFoo(t *testing.T) {
