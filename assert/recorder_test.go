@@ -71,6 +71,37 @@ func TestTerminalOutput(t *testing.T) {
 	}
 }
 
+func TestConsecutiveDiffs(t *testing.T) {
+	const prefix = "the quick brown fox jumps over the lazy "
+	var r Recorder
+	r.Start("a == b || c == d || e == f", "").
+		Compare(0, "a", 5, "b", 2).
+		Compare(10, "c", 15, "d", 12).
+		Compare(20, "e", 25, "f", 22)
+	for i, pair := range [][2]any{{prefix + "dog", prefix + "cat"}, {3, 5}, {"end", "start"}} {
+		c := r.branches[i]
+		r.record(c.got, pair[0])
+		r.record(c.want, pair[1])
+		r.record(c.whenFalse[0], false)
+	}
+
+	for _, color := range []bool{false, true} {
+		report := r.render(nil, 0, color)
+		reset := ""
+		if color {
+			reset = "\x1b[39m"
+		}
+		for _, boundary := range []string{
+			"{+dog+}" + reset + "\n--- [int] d\n",
+			"+3" + reset + "\n--- [string] f\n",
+		} {
+			if !strings.Contains(report, boundary) {
+				t.Errorf("missing boundary %q in %q", boundary, report)
+			}
+		}
+	}
+}
+
 func TestAddressIsNotDereferenced(t *testing.T) {
 	type data struct{ Secret string }
 	x := data{Secret: "must not be read"}

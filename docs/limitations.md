@@ -191,3 +191,15 @@ string while omitting `format`. The wrapper keeps the slice expansion intact
 and avoids forcing a read of `format` before `args()`. See the
 [capture rules](instrumentation.md#where-a-value-can-be-recorded) for the
 reason and other examples, including floating-point arithmetic.
+
+## Object lifetimes and allocations
+
+Recording a value can keep it alive until the assertion finishes. For
+example, suppose `wp` is a weak pointer to `obj`. In
+`assert.OK(t, obj != nil && cleared(wp))`, a GC inside `cleared` can still
+see the recorded reference to `obj`. With `defer assert.OK(...)`, recorded
+values can stay live until the deferred call runs.
+
+Instrumentation can also allocate memory. When testing garbage collection
+or measuring allocations with `testing.AllocsPerRun`, keep assertions
+outside the operation or closure being measured.

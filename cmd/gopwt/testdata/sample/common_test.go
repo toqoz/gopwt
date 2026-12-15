@@ -30,6 +30,8 @@ func TestComparisons(t *testing.T) {
 	a.OK(t, maps.Equal(map[int]int{0: 3}, map[int]int{0: 5}))
 	a.OK(t, got == want && got == 17)
 	a.OK(t, got == want || got == 17)
+	s, other := "a long string ending in dog", "a long string ending in cat"
+	a.OK(t, s == other || seq.Equal(left, right) || got == want)
 	a.OK(t, (got == want || ready) && got == 17)
 	a.OK(t, got == got && !ready)
 	a.OK(t, !ready && got == want)

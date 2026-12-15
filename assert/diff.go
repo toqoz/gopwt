@@ -94,6 +94,12 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 		ins = "\x1b[32m" + ins + "\x1b[39m"
 		del = "\x1b[31m" + del + "\x1b[39m"
 	}
+	if multiline {
+		// End the line after the color reset, so the next line starts clean.
+		eql += "\n"
+		ins += "\n"
+		del += "\n"
+	}
 	for _, d := range diffs {
 		var format string
 		switch d.Type {
@@ -123,7 +129,7 @@ func lineDiff(a, b string) []diffmatchpatch.Diff {
 	result := []diffmatchpatch.Diff{}
 	for _, ld := range lineDiffs {
 		for _, l := range strings.Split(strings.TrimSuffix(ld.Text, "\n"), "\n") {
-			result = append(result, diffmatchpatch.Diff{Text: l + "\n", Type: ld.Type})
+			result = append(result, diffmatchpatch.Diff{Text: l, Type: ld.Type})
 		}
 	}
 	return result

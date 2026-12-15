@@ -34,6 +34,7 @@ func testCommonReports(t *testing.T, out string) {
 		{"a.OK(t, maps.Equal(map[int]int{0: 3}, map[int]int{0: 5}))", []string{"[map[int]int] map[int]int{0: 5}"}},
 		{"a.OK(t, got == want && got == 17)", []string{"[int] want"}},
 		{"a.OK(t, got == want || got == 17)", []string{"[int] want", "[int] 17"}},
+		{"a.OK(t, s == other || seq.Equal(left, right) || got == want)", []string{"[string] other", "[[]int] right", "[int] want"}},
 		{"a.OK(t, (got == want || ready) && got == 17)", []string{"[int] 17"}},
 		{"a.OK(t, got == got && !ready)", nil},
 		{"a.OK(t, !ready && got == want)", nil},

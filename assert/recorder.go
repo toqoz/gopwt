@@ -189,6 +189,10 @@ func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool) {
 	}
 	got, want := r.at(c.got), r.at(c.want)
 	if got != nil && want != nil {
-		out.WriteString(diff(want.value, c.wantExpr, got.value, c.gotExpr, color))
+		d := diff(want.value, c.wantExpr, got.value, c.gotExpr, color)
+		out.WriteString(d)
+		if !strings.HasSuffix(d, "\n") {
+			out.WriteByte('\n')
+		}
 	}
 }
