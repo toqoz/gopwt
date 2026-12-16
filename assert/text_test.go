@@ -88,3 +88,18 @@ func FuzzTextDiff(f *testing.F) {
 		}
 	})
 }
+
+func TestConsecutiveLiteralEscapes(t *testing.T) {
+	for _, prefix := range []string{"", strings.Repeat("row\n", 15)} {
+		bad := prefix + "a:\xff\nb:\xfe"
+		literal := prefix + `a:\xff` + "\n" + `b:\xfe`
+		for _, values := range [][2]string{{bad, literal}, {literal, bad}} {
+			report := diff(values[0], "want", values[1], "got", false)
+			for _, escape := range []string{`\xff`, `\xfe`} {
+				if strings.Count(report, escape) != 2 || strings.Count(report, `\`+escape) != 1 {
+					t.Errorf("ambiguous %s in\n%s", escape, report)
+				}
+			}
+		}
+	}
+}
