@@ -208,6 +208,19 @@ and avoids forcing a read of `format` before `args()`. See the
 [capture rules](instrumentation.md#where-a-value-can-be-recorded) for the
 reason and other examples, including floating-point arithmetic.
 
+## Long values
+
+For strings and byte slices wider than 120 display columns, the diagram
+shows the type and byte count if there is a diff. Otherwise it previews
+both ends. Binary previews use hex. If only the string types differ, the
+report shows both types and a note that the text matches.
+
+Diffs compare the full values. An ellipsis marks omitted unchanged text
+on a single line. Long multiline diffs show whole lines around each change.
+Each `@@` header gives the starting line and line count on both sides.
+Context stops at blank lines and can extend back to the start of a nearby
+paragraph.
+
 ## Object lifetimes and allocations
 
 Recording a value can keep it alive until the assertion finishes. For

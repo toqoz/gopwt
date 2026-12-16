@@ -107,6 +107,14 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "--- [%s] %s\n+++ [%s] %s\n", typeName(want), wantExpr, typeName(got), gotExpr)
+	if a == b && typeName(want) != typeName(got) && (mode == textBytesDiff || sameStringText(want, got)) {
+		out.WriteString("Different types with the same text.\n")
+		return out.String()
+	}
+	if mode != byteReplacement && useHunks(a, b) {
+		out.WriteString(renderHunks(a, b, color))
+		return out.String()
+	}
 	fmt.Fprintf(&out, "@@ -1,%d +1,%d @@\n", strings.Count(a, "\n")+1, strings.Count(b, "\n")+1)
 
 	if mode == byteReplacement {
@@ -130,7 +138,10 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 		byLine = preferLines(edits)
 	}
 	if byLine {
-		edits = lineDiff(a, b)
+		edits = lineEdits(a, b)
+		for i := range edits {
+			edits[i].Text = strings.TrimSuffix(edits[i].Text, "\n")
+		}
 	}
 	displayEdits(edits)
 	if byLine && !strings.ContainsAny(a, "\"\n") && !strings.ContainsAny(b, "\"\n") {
@@ -250,7 +261,7 @@ func writeEdits(out *strings.Builder, edits []diffmatchpatch.Diff, byLine, color
 		ins += "\n"
 		del += "\n"
 	}
-	for _, d := range edits {
+	for i, d := range edits {
 		var format string
 		switch d.Type {
 		case diffmatchpatch.DiffInsert:
@@ -259,22 +270,16 @@ func writeEdits(out *strings.Builder, edits []diffmatchpatch.Diff, byLine, color
 			format = del
 		case diffmatchpatch.DiffEqual:
 			format = eql
+			if !byLine {
+				d.Text = diffContext(d.Text, i > 0, i+1 < len(edits))
+			}
 		}
 		fmt.Fprintf(out, format, d.Text)
 	}
 }
 
-func lineDiff(a, b string) []diffmatchpatch.Diff {
-	dmp := diffmatchpatch.New()
-	a, b, c := dmp.DiffLinesToChars(a, b)
-	diffs := dmp.DiffMain(a, b, false)
-	lineDiffs := dmp.DiffCharsToLines(diffs, c)
-
-	result := []diffmatchpatch.Diff{}
-	for _, ld := range lineDiffs {
-		for _, l := range strings.Split(strings.TrimSuffix(ld.Text, "\n"), "\n") {
-			result = append(result, diffmatchpatch.Diff{Text: l, Type: ld.Type})
-		}
-	}
-	return result
+func sameStringText(a, b any) bool {
+	_, left := asString(a)
+	_, right := asString(b)
+	return left && right
 }

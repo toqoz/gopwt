@@ -117,6 +117,17 @@ func (r *Recorder) report(messages []string) string {
 func (r *Recorder) render(messages []string, width int, color bool) string {
 	describeErrors(r.values)
 	sort.Slice(r.values, func(i, j int) bool { return r.values[i].pos < r.values[j].pos })
+	// Only summarize an operand if its diff actually made it into this
+	// report. A comparison can be skipped or rescued by another branch.
+	var diffs strings.Builder
+	compared := make(map[int]bool)
+	if r.got >= 0 {
+		r.writeDiff(&diffs, r.comparison, color, compared)
+	}
+	for _, branch := range r.branches {
+		r.writeDiff(&diffs, branch, color, compared)
+	}
+
 	var out strings.Builder
 	values := r.values
 	start := 0
@@ -131,6 +142,7 @@ func (r *Recorder) render(messages []string, width int, color bool) string {
 				continue
 			}
 			entry := *v
+			entry.value = diagramPreview(v.value, compared[v.pos])
 			entry.pos = 1 + runewidth.StringWidth(display(line[:v.pos-start]))
 			row = append(row, entry)
 		}
@@ -156,12 +168,7 @@ func (r *Recorder) render(messages []string, width int, color bool) string {
 			fmt.Fprintln(&out, "    - "+msg)
 		}
 	}
-	if r.got >= 0 {
-		r.writeDiff(&out, r.comparison, color)
-	}
-	for _, branch := range r.branches {
-		r.writeDiff(&out, branch, color)
-	}
+	out.WriteString(diffs.String())
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
@@ -174,7 +181,7 @@ func (r *Recorder) at(pos int) *posValuePair {
 	return &r.values[i]
 }
 
-func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool) {
+func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool, compared map[int]bool) {
 	for _, pos := range c.whenFalse {
 		v := r.at(pos)
 		if v == nil {
@@ -198,5 +205,6 @@ func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool) {
 		if !strings.HasSuffix(d, "\n") {
 			out.WriteByte('\n')
 		}
+		compared[c.got], compared[c.want] = true, true
 	}
 }
