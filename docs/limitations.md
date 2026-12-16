@@ -61,11 +61,13 @@ and compare them there.
 
 ## Byte slices and UTF-8
 
-The diagram and diff show printable UTF-8 byte slices as `[]byte("hello")`.
-Tabs and line endings are escaped. Binary data stays in hexadecimal, and
-`[]byte(nil)` remains distinct from `[]byte{}`. If either string in a
-comparison contains invalid UTF-8, the diff quotes both strings so you can
-distinguish bytes such as `\xff` and `\xfe`.
+Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
+A stray control character or invalid byte appears in place, as in
+`[]byte("hello\x00")`. Line breaks stay visible in multiline diffs.
+
+If at least half of either slice consists of invalid bytes or control
+characters (except tabs and line endings), both sides of the diff use hex.
+`[]byte(nil)` remains distinct from `[]byte{}`.
 
 ## When a diff appears
 

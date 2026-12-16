@@ -11,19 +11,26 @@ import (
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-func formatValueForDiff(a interface{}) string {
+func formatValueForDiff(a any) string {
+	if s, ok := asString(a); ok {
+		return s
+	}
+	if b, ok := asBytes(a); ok {
+		return b.format(b.binary(), false)
+	}
 	switch v := a.(type) {
-	case address:
-		return v.GoString()
-	case string:
-		return v
-	case []byte:
-		return formatBytes(v)
 	case constantValue:
 		if s, err := strconv.Unquote(v.repr); err == nil {
 			return s
 		}
 		return v.repr
+	case address:
+		return v.GoString()
+	case fmt.Formatter, fmt.GoStringer:
+		rv := reflect.ValueOf(v)
+		if rv.Kind() == reflect.String || isByteSlice(rv) {
+			return fmt.Sprintf("%#v", v)
+		}
 	}
 	// pp prints floats with six decimal places. Preserve enough digits
 	// to distinguish adjacent representable values, including named types.
@@ -37,6 +44,9 @@ func formatValueForDiff(a interface{}) string {
 }
 
 func typeName(v any) string {
+	if _, ok := v.([]byte); ok {
+		return "[]byte"
+	}
 	if a, ok := v.(address); ok {
 		v = a.ptr
 	}
@@ -46,21 +56,31 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
+// Choose the representation for both operands before calculating edits.
+func diffValues(want, got any) (string, string) {
+	if a, ok := asBytes(want); ok {
+		if b, ok := asBytes(got); ok {
+			binary := a.binary() || b.binary()
+			return a.format(binary, true), b.format(binary, true)
+		}
+	}
+	return formatValueForDiff(want), formatValueForDiff(got)
+}
+
 func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
-	a := formatValueForDiff(want)
-	b := formatValueForDiff(got)
+	a, b := diffValues(want, got)
 
 	// Addresses are identifiers. A character diff of their hex digits
 	// would show incidental similarities that vary between executions.
 	_, wantAddress := want.(address)
 	_, gotAddress := got.(address)
 	multiline := wantAddress || gotAddress
-	// The diff algorithm works on runes. Quote both sides before it can
-	// collapse distinct invalid bytes to U+FFFD or confuse them with text
-	// that literally contains a Go escape sequence.
-	if !utf8.ValidString(a) || !utf8.ValidString(b) {
+	if (!utf8.ValidString(a) || !utf8.ValidString(b)) && !strings.Contains(a, "\n") && !strings.Contains(b, "\n") {
+		// Keep short byte escapes together instead of highlighting one hex digit.
 		a, b = strconv.Quote(a), strconv.Quote(b)
 		multiline = true
+	} else if needsEscape(a) || needsEscape(b) {
+		a, b = escapeLines(a), escapeLines(b)
 	}
 
 	diffs := charaDiff(a, b)
