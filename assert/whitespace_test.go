@@ -106,6 +106,8 @@ func FuzzLineWhitespace(f *testing.F) {
 	f.Add("\t\u200dfoo", "\t\tfoo")
 	f.Add("\t}\n    }", "\t\t}")
 	f.Add("\tC:\\src", "\t\tC:\\src")
+	// Escaping the first indent creates a second collision across blocks.
+	f.Add("\t\tab\ny\n  x\n", "y\n\t\ta\u200db\n    ab\n")
 	f.Fuzz(func(t *testing.T, a, b string) {
 		lines := lineEdits(a, b)
 		raw := slices.Clone(lines)

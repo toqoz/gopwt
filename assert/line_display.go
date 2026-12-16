@@ -194,7 +194,8 @@ func sameIndentStyle(lines []diffmatchpatch.Diff, ids []int) bool {
 
 // Only expose runs that differ. In a TSV row, the other delimiters can
 // stay literal tabs even when a single field separator changes.
-func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
+func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) bool {
+	var changed bool
 	// Index runs by the number of non-spacing bytes that precede them.
 	// A missing joiner then leaves the remaining columns aligned.
 	type match struct {
@@ -226,9 +227,13 @@ func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
 			}
 			spaces += len(run)
 		}
-		out.WriteString(s[start:])
-		lines[i].Text = out.String()
+		if start != 0 {
+			out.WriteString(s[start:])
+			lines[i].Text = out.String()
+			changed = true
+		}
 	}
+	return changed
 }
 
 // Collect whole-line replacements across hunk boundaries. Keep every
@@ -272,11 +277,20 @@ func indexLines(groups map[string]lineGroup, raw, shown []diffmatchpatch.Diff, e
 
 func distinguishLines(raw, shown []diffmatchpatch.Diff) {
 	groups := make(map[string]lineGroup)
-	indexLines(groups, raw, shown, false)
-	for _, g := range groups {
-		if g.removed && g.added && g.different {
-			distinguishSpacing(shown, g.ids)
+	// An escaped run can match a line already escaped in another block.
+	// Each changing pass removes at least one raw run and introduces none.
+	for {
+		indexLines(groups, raw, shown, false)
+		changed := false
+		for _, g := range groups {
+			if g.removed && g.added && g.different && distinguishSpacing(shown, g.ids) {
+				changed = true
+			}
 		}
+		if !changed {
+			break
+		}
+		clear(groups)
 	}
 	// Without literal backslashes there is no ambiguity between generated
 	// escapes and literal text.
