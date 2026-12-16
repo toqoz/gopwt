@@ -65,8 +65,16 @@ Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
 The diagram uses Go literals, including `[]byte("hello\x00")`.
 Diffs match the original text before escaping individual bytes. Quotes,
 paths and shared indentation stay readable even when entire lines change.
+For a block of replaced lines, a tab used for indentation on both sides
+stays a tab at every depth. If one side has no indented lines, gopwt
+checks the adjacent unchanged lines for the indentation style.
+
 Changed tabs, wide spaces and zero-width joiners appear as `\t`, `\u3000` and
-`\u200d`. Invalid bytes and terminal controls are always escaped.
+`\u200d`. For whole-line replacements with more than 1 KiB of combined
+text after indentation, gopwt skips character matching inside the lines
+and escapes these characters even when shared. Invalid bytes and terminal
+controls are always escaped. If a literal escape would make two different
+lines look identical, gopwt doubles the literal backslash.
 
 Added or removed lines, including text compared with an empty byte slice,
 keep their indentation and internal spacing. Trailing whitespace is escaped

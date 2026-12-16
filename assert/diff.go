@@ -3,6 +3,7 @@ package assert
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -193,10 +194,13 @@ func preferLines(edits []diffmatchpatch.Diff) bool {
 	return max(counts[diffmatchpatch.DiffDelete], counts[diffmatchpatch.DiffInsert])*4 > counts[diffmatchpatch.DiffEqual]
 }
 
-// Matching is complete. A byte such as 0xb1 can no longer share its last
-// digit with the literal "1". A line diff can group several deletions
-// before all insertions, so check for collisions across the whole group.
+// Escape only after matching. An escape such as \xb1 cannot share its
+// last digit with a literal "1" in the other operand.
 func displayEdits(edits []diffmatchpatch.Diff, byLine bool) {
+	if byLine {
+		displayLines(slices.Clone(edits), edits)
+		return
+	}
 	for len(edits) > 0 {
 		if edits[0].Type == diffmatchpatch.DiffEqual {
 			edits[0].Text = displayText(edits[0].Text, false)
@@ -207,11 +211,7 @@ func displayEdits(edits []diffmatchpatch.Diff, byLine bool) {
 		for n < len(edits) && edits[n].Type != diffmatchpatch.DiffEqual {
 			n++
 		}
-		if byLine {
-			displayLineChanges(edits[:n])
-		} else {
-			displayChanges(edits[:n], displayChange)
-		}
+		displayChanges(edits[:n])
 		edits = edits[n:]
 	}
 }
@@ -228,7 +228,7 @@ func displayChange(s string) string {
 
 // Only protect literal backslashes if distinct inputs would otherwise
 // render identically, for example a bad byte and the four characters \xff.
-func displayChanges(group []diffmatchpatch.Diff, render func(string) string) {
+func displayChanges(group []diffmatchpatch.Diff) {
 	// Most edits have no literal escapes. Render those directly.
 	var check bool
 	for _, e := range group {
@@ -239,7 +239,7 @@ func displayChanges(group []diffmatchpatch.Diff, render func(string) string) {
 	}
 	if !check || len(group) == 1 {
 		for i, e := range group {
-			group[i].Text = render(e.Text)
+			group[i].Text = displayChange(e.Text)
 		}
 		return
 	}
@@ -249,14 +249,14 @@ func displayChanges(group []diffmatchpatch.Diff, render func(string) string) {
 	}
 	seen := make(map[string]source)
 	for _, edit := range group {
-		text := render(edit.Text)
+		text := displayChange(edit.Text)
 		prev, ok := seen[text]
 		seen[text] = source{edit.Text, prev.ambiguous || (ok && prev.raw != edit.Text)}
 	}
 	for i, edit := range group {
-		text := render(edit.Text)
+		text := displayChange(edit.Text)
 		if seen[text].ambiguous {
-			text = render(strings.ReplaceAll(edit.Text, `\`, `\\`))
+			text = displayChange(strings.ReplaceAll(edit.Text, `\`, `\\`))
 		}
 		group[i].Text = text
 	}

@@ -133,7 +133,7 @@ func (b byteSlice) replacement() string {
 		return b.format(true)
 	}
 	s, ended := strings.CutSuffix(string(b.data), "\n")
-	text := displayContent(s)
+	text := displayUnpaired(s)
 	if !strings.ContainsAny(s, "\"\\\n") {
 		if ended {
 			text += `\n`

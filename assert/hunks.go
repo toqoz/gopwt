@@ -2,6 +2,7 @@ package assert
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -25,7 +26,10 @@ func useHunks(a, b string) bool {
 func lineEdits(a, b string) []diffmatchpatch.Diff {
 	dmp := diffmatchpatch.New()
 	x, y, lines := dmp.DiffLinesToRunes(a, b)
-	edits := dmp.DiffCharsToLines(dmp.DiffMainRunes(x, y, false), lines)
+	return splitLines(dmp.DiffCharsToLines(dmp.DiffMainRunes(x, y, false), lines))
+}
+
+func splitLines(edits []diffmatchpatch.Diff) []diffmatchpatch.Diff {
 	var result []diffmatchpatch.Diff
 	for _, edit := range edits {
 		for line := range strings.SplitAfterSeq(edit.Text, "\n") {
@@ -80,6 +84,8 @@ func hunks(lines []diffmatchpatch.Diff) []hunk {
 
 func renderHunks(a, b string, color bool) string {
 	lines := lineEdits(a, b)
+	shown := slices.Clone(lines)
+	displayLines(lines, shown)
 	var out strings.Builder
 	oldLine, newLine, last := 1, 1, 0
 	showEnding := strings.HasSuffix(a, "\n") != strings.HasSuffix(b, "\n")
@@ -98,7 +104,7 @@ func renderHunks(a, b string, color bool) string {
 			}
 		}
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", hunkStart(oldLine, oldCount), oldCount, hunkStart(newLine, newCount), newCount)
-		writeHunk(&out, part, color, showEnding)
+		writeHunk(&out, part, shown[h.start:h.end], color, showEnding)
 		oldLine += oldCount
 		newLine += newCount
 		last = h.end
@@ -114,7 +120,7 @@ func hunkStart(line, count int) int {
 	return line
 }
 
-func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnding bool) {
+func writeHunk(out *strings.Builder, lines, shown []diffmatchpatch.Diff, color, showEnding bool) {
 	for len(lines) > 0 {
 		line := lines[0]
 		// Only pair an isolated replacement. Pairing unrelated lines in a
@@ -125,8 +131,8 @@ func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnd
 				n++
 			}
 		}
-		group := lines[:n]
-		lines = lines[n:]
+		group, display := lines[:n], shown[:n]
+		lines, shown = lines[n:], shown[n:]
 		if edits := inlineReplacement(group); len(edits) > 0 {
 			out.WriteByte(' ')
 			displayEdits(edits, false)
@@ -134,8 +140,7 @@ func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnd
 			out.WriteByte('\n')
 			continue
 		}
-		displayEdits(group, true)
-		for _, d := range group {
+		for _, d := range display {
 			var ended bool
 			d.Text, ended = strings.CutSuffix(d.Text, "\n")
 			writeEdits(out, []diffmatchpatch.Diff{d}, true, color)
@@ -167,71 +172,4 @@ func inlineReplacement(group []diffmatchpatch.Diff) []diffmatchpatch.Diff {
 		return edits
 	}
 	return nil
-}
-
-// For a replacement, match raw characters within the block to find
-// shared spacing. This affects only display, never the line alignment.
-func displayLineChanges(group []diffmatchpatch.Diff) {
-	split := 0
-	for split < len(group) && group[split].Type == diffmatchpatch.DiffDelete {
-		split++
-	}
-	old, added := group[:split], group[split:]
-	switch {
-	case len(old) == 0 || len(added) == 0:
-		for i, d := range group {
-			group[i].Text = displayContent(d.Text)
-		}
-		return
-	case hasSpacing(old) && hasSpacing(added):
-		edits := charaDiff(joinLines(old), joinLines(added))
-		displayEdits(edits, false)
-		restoreLines(old, edits, diffmatchpatch.DiffInsert)
-		restoreLines(added, edits, diffmatchpatch.DiffDelete)
-	default:
-		displayChanges(group, displayChange)
-	}
-	// Inline markers already delimit added spaces. Whole lines have
-	// no closing marker, so a run of final spaces would be invisible.
-	displayChanges(group, func(s string) string {
-		line := strings.TrimSuffix(s, "\n")
-		body := strings.TrimRight(line, " ")
-		if len(body) == len(line) {
-			return s
-		}
-		return body + strings.Repeat(`\x20`, len(line)-len(body)) + s[len(line):]
-	})
-}
-
-func hasSpacing(lines []diffmatchpatch.Diff) bool {
-	for _, line := range lines {
-		if strings.ContainsFunc(line.Text, func(r rune) bool { return r != ' ' && contextualSpace(r) }) {
-			return true
-		}
-	}
-	return false
-}
-
-func joinLines(lines []diffmatchpatch.Diff) string {
-	var out strings.Builder
-	for _, line := range lines {
-		out.WriteString(line.Text)
-	}
-	return out.String()
-}
-
-// lineEdits retains every LF. Escaping changes only the text within a line.
-func restoreLines(lines, edits []diffmatchpatch.Diff, skip diffmatchpatch.Operation) {
-	var out strings.Builder
-	for _, edit := range edits {
-		if edit.Type != skip {
-			out.WriteString(edit.Text)
-		}
-	}
-	for line := range strings.SplitAfterSeq(out.String(), "\n") {
-		if line != "" {
-			lines[0].Text = line
-			lines = lines[1:]
-		}
-	}
 }
