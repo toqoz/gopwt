@@ -1,0 +1,105 @@
+package assert
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+type fileError struct {
+	calls int
+	path  string
+}
+
+func (e *fileError) Error() string {
+	e.calls++
+	return "open " + e.path + ": permission denied"
+}
+
+type brokenError struct{}
+
+func (brokenError) Error() string { panic("boom") }
+
+type nilError []byte
+
+func (nilError) Error() string { panic("nil receiver") }
+
+func errorReport(a, b any) string {
+	var r Recorder
+	r.Start("a == b", "").Compare(0, "a", 5, "b")
+	r.record(0, a)
+	r.record(3, false)
+	r.record(5, b)
+	return r.render(nil, 0, false)
+}
+
+func TestErrorDiagnostics(t *testing.T) {
+	a, b := &fileError{path: "one"}, &fileError{path: "two"}
+	got := errorReport(a, b)
+	for _, part := range []string{
+		"*assert.fileError: open one: permission denied",
+		"--- [*assert.fileError] b", "+++ [*assert.fileError] a", "@@",
+	} {
+		if !strings.Contains(got, part) {
+			t.Errorf("missing %q in %s", part, got)
+		}
+	}
+	if a.calls != 1 || b.calls != 1 || strings.Contains(got, "calls:") {
+		t.Fatalf("calls: %d, %d\n%s", a.calls, b.calls, got)
+	}
+	same := errorReport(errors.New("missing"), errors.New("missing"))
+	if !strings.Contains(same, "same error message") || strings.Contains(same, "@@") {
+		t.Fatalf("unexplained error mismatch:\n%s", same)
+	}
+}
+
+func TestErrorNil(t *testing.T) {
+	err := fmt.Errorf("read: %w", errors.New("EOF"))
+	for _, got := range []string{errorReport(err, nil), errorReport(constantValue{"<nil>", "<nil>"}, err)} {
+		if !strings.Contains(got, "read: EOF") || strings.Contains(got, "--- [") {
+			t.Errorf("expected message without a nil diff:\n%s", got)
+		}
+	}
+	if got := errorReport(1, nil); !strings.Contains(got, "--- [") {
+		t.Errorf("unrelated diff removed:\n%s", got)
+	}
+}
+
+func TestErrorFallbacks(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{(*fileError)(nil), "(*assert.fileError)(nil)"},
+		{nilError(nil), "(assert.nilError)(nil)"},
+		{brokenError{}, "assert.brokenError: <Error() panicked>"},
+	} {
+		got := errorReport(tc.err, nil)
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "@@") {
+			t.Errorf("missing %q in %s", tc.want, got)
+		}
+	}
+}
+
+func TestErrorMessageLines(t *testing.T) {
+	err := errors.New("read \"C:\\new\"\nsecond line")
+	got := errorReport(nil, err)
+	if !strings.Contains(got, "read \"C:\\new\"\n|  | second line") {
+		t.Fatalf("incorrect continuation:\n%s", got)
+	}
+	if got := errorReport(errors.New("bad\x1b[0m"), nil); strings.Contains(got, "\x1b") {
+		t.Fatalf("unescaped control code: %q", got)
+	}
+}
+
+func TestPassingAssertionDoesNotFormatErrors(t *testing.T) {
+	var r Recorder
+	err := &fileError{}
+	r.Start("err != nil", "")
+	r.record(0, err)
+	r.OK(t, true)
+	if err.calls != 0 {
+		t.Fatalf("successful assertion called Error %d times", err.calls)
+	}
+}

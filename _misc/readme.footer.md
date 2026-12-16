@@ -63,6 +63,11 @@ gopwt shows diffs for `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal`
 and `maps.Equal` when it captures both operands. With `&&` and `||`, only
 failed comparisons that contribute to the failure get a diff.
 
+For `err == nil`, the diagram shows the concrete error type and message
+without a redundant diff against nil. On failure gopwt calls `Error()` once
+per captured error and reuses the message for comparisons. It skips typed
+nil receivers and reports a panic in `Error()` without losing the assertion.
+
 See [examples of missing values and diffs](docs/limitations.md) for other
 cases and ways to get more detail.
 

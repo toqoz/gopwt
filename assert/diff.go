@@ -28,12 +28,18 @@ func formatValueForDiff(a interface{}) string {
 	if v.Kind() == reflect.Float32 || v.Kind() == reflect.Float64 {
 		return strconv.FormatFloat(v.Float(), 'g', -1, v.Type().Bits())
 	}
+	if e, ok := a.(errorValue); ok {
+		return e.text
+	}
 	printer := pp.New()
 	printer.SetColoringEnabled(false)
 	return printer.Sprint(a)
 }
 
 func typeName(v any) string {
+	if e, ok := v.(errorValue); ok {
+		return e.typ
+	}
 	if a, ok := v.(address); ok {
 		v = a.ptr
 	}
@@ -83,6 +89,11 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 	ret := ""
 	ret += fmt.Sprintf("--- [%s] %s\n", typeName(want), wantExpr)
 	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(got), gotExpr)
+	if _, left := want.(errorValue); left && a == b {
+		if _, right := got.(errorValue); right {
+			return ret + "Different error values with the same error message.\n"
+		}
+	}
 	ret += "@@ -1," + strconv.Itoa(strings.Count(a, "\n")+1) + " +1," + strconv.Itoa(strings.Count(b, "\n")+1) + "@@\n"
 	if multiline {
 		diffs = lineDiff(a, b)

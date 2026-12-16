@@ -23,7 +23,12 @@ func format(row []posValuePair) string {
 	for i := len(row) - 1; i >= 0; i-- {
 		v := row[i]
 		value := fmt.Sprintf("%#v", v.value)
-		for line := range strings.SplitSeq(value, "\\n") {
+		separator := "\\n"
+		if _, ok := v.value.(errorValue); ok {
+			// Error messages are plain text. A path like C:\new is one line.
+			separator = "\n"
+		}
+		for line := range strings.SplitSeq(value, separator) {
 			out.Write(markers[:v.pos-1])
 			out.WriteString(line)
 			out.WriteByte('\n')
