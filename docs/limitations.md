@@ -72,10 +72,15 @@ tab, even in a large TSV file. If the other side has no spacing in that
 part, the original spacing stays visible too. Switching from tabs to
 spaces makes the tabs appear as `\t`.
 
-Across all hunks, gopwt checks whether different removed and added lines
-would look alike after collapsing runs of spaces and tabs and ignoring
-zero-width joiners. It escapes the runs that differ, including changes
-in indentation depth. For example, if only the first tab in `id<TAB>name<TAB>age`
+The goal is to keep text readable while making ambiguous changes visible.
+Across all hunks, gopwt compares removed and added lines after collapsing
+whitespace runs and ignoring zero-width joiners. When different lines
+match, it escapes the runs that differ. If all matching lines use the
+same single character for indentation, their depth stays visible as
+ordinary indentation. Joiners in emoji stay intact unless they need to
+be shown to distinguish lines.
+
+For example, if only the first tab in `id<TAB>name<TAB>age`
 changes to spaces, the second tab remains intact. If the values also
 change, the diff may leave a changed separator unmarked when other rows
 still use it. Inline character diffs highlight spacing changes directly.

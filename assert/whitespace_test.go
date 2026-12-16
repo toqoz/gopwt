@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -101,6 +102,10 @@ func FuzzLineWhitespace(f *testing.F) {
 	f.Add("x\t\\t\nx\t\t\\t", "x \\\\t\nx\t\\t")
 	f.Add(" \nanchor\n"+`literal: \u200d`, "\\x\u200d20\nanchor\n"+`literal: \u200d`)
 	f.Add(" \nanchor\n\\\\u\u200d200d", "\\x\u200d20\nanchor\n\\u200d")
+	f.Add("\tfoo\tbar\tz", "\t\tfoo    bar\tz")
+	f.Add("\t\u200dfoo", "\t\tfoo")
+	f.Add("\t}\n    }", "\t\t}")
+	f.Add("\tC:\\src", "\t\tC:\\src")
 	f.Fuzz(func(t *testing.T, a, b string) {
 		lines := lineEdits(a, b)
 		raw := slices.Clone(lines)
@@ -126,6 +131,7 @@ func FuzzLineWhitespace(f *testing.F) {
 					mine, other = added, removed
 				}
 				key = foldedLine(key)
+				source = depthKey(source)
 				if prev, ok := other[key]; ok && (prev.multiple || prev.first != source) {
 					t.Fatalf("ambiguous line after folding whitespace: %q in %q vs %q", key, a, b)
 				}
@@ -324,5 +330,98 @@ func TestLiteralBackslashesInPaths(t *testing.T) {
 		if !strings.Contains(got, part) {
 			t.Errorf("missing %q in\n%s", part, got)
 		}
+	}
+}
+
+// Compare source lines independently of the display pass. Only the count
+// of a single repeated indentation character may disappear under folding.
+func depthKey(s string) string {
+	r, _ := utf8.DecodeRuneInString(s)
+	if r != '\t' && !unicode.Is(unicode.Zs, r) {
+		return s
+	}
+	body := strings.TrimLeft(s, string(r))
+	next, _ := utf8.DecodeRuneInString(body)
+	if next == '\t' || unicode.Is(unicode.Zs, next) || next == '\u200d' {
+		return s
+	}
+	return string(r) + body
+}
+
+func TestIndentDepthAndSeparators(t *testing.T) {
+	for _, tc := range []struct{ a, b, left, right string }{
+		{"\t}", "\t\t}", "\t}", "\t\t}"},
+		{"  x", "    x", "  x", "    x"},
+		{"　x", "　　x", "　x", "　　x"},
+		{"\tx", "    x", "\\tx", "    x"},
+		{"\t\tx", "\t x", "\\t\\tx", "\\t\\x20x"},
+		{"x", "\tx", "x", "\tx"},
+		{"a b", "a  b", "a\\x20b", "a\\x20\\x20b"},
+		{"\tfoo\tbar\tz", "\t\tfoo    bar\tz", "\tfoo\\tbar\tz", "\t\tfoo" + strings.Repeat("\\x20", 4) + "bar\tz"},
+		{"\t\u200dfoo", "\t\tfoo", "\\t\\u200dfoo", "\\t\\tfoo"},
+		{"\tC:\\src", "\t\tC:\\src", "\tC:\\src", "\t\tC:\\src"},
+		{"家族: 👨‍👩‍👧 3人", "家族: なし", "家族: 👨‍👩‍👧 3人", "家族: なし"},
+		{"👨‍👩", "山田　太郎", "👨‍👩", "山田　太郎"},
+	} {
+		edits := lineEdits(tc.a, tc.b)
+		displayEdits(edits, true)
+		if len(edits) != 2 || edits[0].Text != tc.left || edits[1].Text != tc.right {
+			t.Errorf("%q vs %q: got %#v, want %q and %q", tc.a, tc.b, edits, tc.left, tc.right)
+		}
+	}
+}
+
+func TestMixedIndentGroup(t *testing.T) {
+	edits := lineEdits("\tfoo\n    foo\n\t foo", "\t\tfoo")
+	displayEdits(edits, true)
+	want := []string{"\\tfoo\n", strings.Repeat("\\x20", 4) + "foo\n", "\\t\\x20foo", "\\t\\tfoo"}
+	if len(edits) != len(want) {
+		t.Fatal(edits)
+	}
+	for i, d := range edits {
+		if d.Text != want[i] {
+			t.Errorf("line %d: got %q, want %q", i, d.Text, want[i])
+		}
+	}
+}
+
+func TestGoIndentationAcrossHunks(t *testing.T) {
+	pad := strings.Repeat("same\n", 20)
+	out := diff("\t}\n\treturn nil\n"+pad, "a", pad+"\tif ok {\n\t\tsave()\n\t\treturn nil\n\t\t}\n", "b", false)
+	for _, part := range []string{"-\t}\n", "-\treturn nil\n", "+\t\treturn nil\n", "+\t\t}\n"} {
+		if !strings.Contains(out, part) {
+			t.Fatalf("missing %q in %s", part, out)
+		}
+	}
+	if strings.Count(out, "@@ -") != 2 {
+		t.Fatal(out)
+	}
+}
+
+func TestGoFunctionIndentation(t *testing.T) {
+	const a = `func splitLines(edits []diffmatchpatch.Diff) []diffmatchpatch.Diff {
+	var result []diffmatchpatch.Diff
+	for _, edit := range edits {
+		for line := range strings.SplitAfterSeq(edit.Text, "\n") {
+			if line != "" {
+				result = append(result, diffmatchpatch.Diff{Type: edit.Type, Text: line})
+			}
+		}
+	}
+	return result
+}`
+	const b = `func useHunks(a, b string) bool {
+	if strings.HasSuffix(a, "\n") != strings.HasSuffix(b, "\n") {
+		return true
+	}
+	if !strings.Contains(a, "\n") && !strings.Contains(b, "\n") {
+		return false
+	}
+	return strings.Count(a, "\n") > 2*contextLines || strings.Count(b, "\n") > 2*contextLines ||
+		runewidth.StringWidth(a) > maxTextWidth || runewidth.StringWidth(b) > maxTextWidth
+}`
+	out := diff(a, "a", b, "b", false)
+	if strings.Contains(out, "-\\t") || strings.Contains(out, "+\\t") || !strings.Contains(out, "-\t\t}") || !strings.Contains(out, "+\t}") {
+		t.Fatal(out)
 	}
 }

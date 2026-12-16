@@ -28,6 +28,9 @@ func displayUnpaired(s string) string {
 type spacing map[rune]bool
 
 func (s spacing) keep(r rune) bool {
+	if r == '\u200d' {
+		return true
+	}
 	if len(s) == 0 {
 		return contextualSpace(r)
 	}
@@ -56,7 +59,7 @@ func styleOf(lines []diffmatchpatch.Diff) lineStyle {
 			style.indent[r] = true
 		}
 		for _, r := range body {
-			if contextualSpace(r) {
+			if r != '\u200d' && contextualSpace(r) {
 				style.body[r] = true
 			}
 		}
@@ -160,6 +163,35 @@ func spacingKey(s string) string {
 	return out.String()
 }
 
+// A uniform indent already shows its depth. Inspect the entire leading
+// run, including joiners that would otherwise be invisible.
+func uniformIndent(s string) (rune, string) {
+	var unit rune
+	for i, r := range s {
+		if !contextualSpace(r) {
+			return unit, s[i:]
+		}
+		if r == '\u200d' || (unit != 0 && r != unit) {
+			return 0, s
+		}
+		unit = r
+	}
+	return unit, ""
+}
+
+func sameIndentStyle(lines []diffmatchpatch.Diff, ids []int) bool {
+	unit, _ := uniformIndent(lines[ids[0]].Text)
+	if unit == 0 {
+		return false
+	}
+	for _, i := range ids[1:] {
+		if r, _ := uniformIndent(lines[i].Text); r != unit {
+			return false
+		}
+	}
+	return true
+}
+
 // Only expose runs that differ. In a TSV row, the other delimiters can
 // stay literal tabs even when a single field separator changes.
 func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
@@ -169,6 +201,7 @@ func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
 		run   string
 		count int
 	}
+	keepIndent := sameIndentStyle(lines, ids)
 	shared := map[int]match{}
 	for _, i := range ids {
 		spaces := 0
@@ -186,7 +219,7 @@ func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
 		var out strings.Builder
 		start, spaces := 0, 0
 		for pos, run := range spacingRuns(s) {
-			if shared[pos-spaces].count != len(ids) {
+			if !(pos == 0 && keepIndent) && shared[pos-spaces].count != len(ids) {
 				out.WriteString(s[start:pos])
 				out.WriteString(visibleSpacing(run))
 				start = pos + len(run)
@@ -220,7 +253,15 @@ func indexLines(groups map[string]lineGroup, raw, shown []diffmatchpatch.Diff, e
 		g := groups[key]
 		if len(g.ids) > 0 {
 			first := strings.TrimSuffix(raw[g.ids[0]].Text, "\n")
-			g.different = g.different || first != strings.TrimSuffix(raw[i].Text, "\n")
+			other := strings.TrimSuffix(raw[i].Text, "\n")
+			if escapesOnly {
+				// Do not undo a visible depth change when checking escapes.
+				a, x := uniformIndent(first)
+				b, y := uniformIndent(other)
+				g.different = g.different || a != b || x != y
+			} else {
+				g.different = g.different || first != other
+			}
 		}
 		g.removed = g.removed || d.Type == diffmatchpatch.DiffDelete
 		g.added = g.added || d.Type == diffmatchpatch.DiffInsert
