@@ -689,6 +689,23 @@ messages without intermediate values. To enable the installed wrapper in
 a project shell, add `-toolexec=gopwt` to `GOFLAGS`. This also applies to
 other Go commands that accept the flag.
 
+### Editors
+
+If `gopwt` is on your editor's `PATH`, add `-toolexec=gopwt` to its test flags.
+
+To use the version in `go.mod` with VS Code on macOS or Linux, open the module
+root as your workspace. Save [this wrapper](https://gist.github.com/toqoz/b8eab4e67db77168cc7811ccda84e044)
+as `bin/gopwt`, run `chmod +x bin/gopwt`, and add this to `.vscode/settings.json`.
+
+```json
+{
+  "go.testFlags": ["-toolexec=\"${workspaceFolder}/bin/gopwt\""]
+}
+```
+
+The wrapper resolves the tool path each time because `go.testFlags` doesn't
+expand `$(...)` and Go can evict cached binaries.
+
 ## How it works
 
 The Go command selects packages, build constraints, and compiler flags.
