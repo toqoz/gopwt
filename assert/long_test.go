@@ -1,6 +1,7 @@
 package assert
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -63,11 +64,27 @@ type redacted string
 
 func (redacted) GoString() string { return "<redacted>" }
 
-func TestPreviewPreservesShortAndCustomValues(t *testing.T) {
+type opaqueToken string
+
+func (opaqueToken) Format(w fmt.State, verb rune) { fmt.Fprint(w, "<redacted>") }
+
+func TestPreviewRespectsFormatters(t *testing.T) {
+	secret := strings.Repeat("sample", 20)
+	for _, value := range []any{redacted(secret), opaqueToken(secret)} {
+		var r Recorder
+		r.Start("valid(token)", "")
+		r.record(6, value)
+		report := r.render(nil, 0, false)
+		if !strings.Contains(report, "<redacted>") || strings.Contains(report, "sample") {
+			t.Errorf("diagram bypassed %T's formatter:\n%s", value, report)
+		}
+	}
+}
+
+func TestPreviewPreservesShortValues(t *testing.T) {
 	short := strings.Repeat("x", 80)
-	secret := redacted(strings.Repeat("x", 200))
-	if diagramPreview(short, true) != short || diagramPreview(secret, false) != secret {
-		t.Fatal("changed a short or custom representation")
+	if diagramPreview(short, true) != short {
+		t.Fatal("changed a short representation")
 	}
 }
 

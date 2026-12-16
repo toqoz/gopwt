@@ -35,8 +35,8 @@ func diagramPreview(value any, compared bool) any {
 		}
 		text, _ = strconv.Unquote(v.repr)
 		typ = v.typ
-	case fmt.GoStringer:
-		// A custom GoString may deliberately hide the underlying text.
+	case fmt.Formatter, fmt.GoStringer:
+		// A custom %#v representation may deliberately hide the text.
 		return v
 	default:
 		rv := reflect.ValueOf(value)
