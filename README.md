@@ -582,16 +582,14 @@ func TestPkgValue(t *testing.T) {
     main_test.go:145: [FAIL Assertion]
         assert.OK(t, sql.ErrNoRows == fmt.Errorf("error"))
                          |         |  |
-                         |         |  &errors.errorString{s:"error"}
+                         |         |  *errors.errorString: error
                          |         false
-                         &errors.errorString{s:"sql: no rows in result set"}
+                         *errors.errorString: sql: no rows in result set
         --- [*errors.errorString] fmt.Errorf("error")
         +++ [*errors.errorString] sql.ErrNoRows
-        @@ -1,3 +1,3 @@
-         &errors.errorString{
-        -  s: "error",
-        +  s: "sql: no rows in result set",
-         }
+        @@ -1,1 +1,1 @@
+        -error
+        +sql: no rows in result set
 ```
 
 </details>
@@ -722,6 +720,13 @@ determines what gopwt can show.
 gopwt shows diffs for `==`, `reflect.DeepEqual`, `slices.Equal`, `bytes.Equal`
 and `maps.Equal` when it captures both operands. With `&&` and `||`, only
 failed comparisons that contribute to the failure get a diff.
+
+For `err == nil`, the diagram shows the concrete error type and message
+without a redundant diff against nil. On failure, gopwt calls `Error()`
+once per captured error, reusing the message for repeated pointers.
+It skips typed nil receivers and catches panics from `Error()`. If two
+messages match or one operand is a constant, the diff compares the
+underlying values.
 
 See [examples of missing values and diffs](docs/limitations.md) for other
 cases and ways to get more detail.

@@ -44,6 +44,9 @@ func formatValueForDiff(a any) string {
 }
 
 func typeName(v any) string {
+	if e, ok := v.(errorValue); ok {
+		return e.typ
+	}
 	if _, ok := v.([]byte); ok {
 		return "[]byte"
 	}
@@ -66,6 +69,20 @@ const (
 
 // Choose the representation for both operands before calculating edits.
 func diffValues(want, got any) (a, b string, mode diffMode) {
+	// Only compare messages to other messages. For matching messages or
+	// a typed constant on one side, show the underlying values instead.
+	left, leftErr := want.(errorValue)
+	right, rightErr := got.(errorValue)
+	if leftErr && rightErr && left.text != right.text {
+		return left.text, right.text, valueDiff
+	}
+	if leftErr {
+		want = left.raw
+	}
+	if rightErr {
+		got = right.raw
+	}
+
 	if a, ok := asBytes(want); ok {
 		if b, ok := asBytes(got); ok {
 			if len(a.data) == 0 || len(b.data) == 0 {
@@ -82,6 +99,11 @@ func diffValues(want, got any) (a, b string, mode diffMode) {
 
 func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
 	a, b, mode := diffValues(want, got)
+	if _, left := want.(errorValue); left && a == b {
+		if _, right := got.(errorValue); right {
+			return fmt.Sprintf("%s and %s are different errors with the same error message.\n", gotExpr, wantExpr)
+		}
+	}
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "--- [%s] %s\n+++ [%s] %s\n", typeName(want), wantExpr, typeName(got), gotExpr)

@@ -115,6 +115,7 @@ func (r *Recorder) report(messages []string) string {
 }
 
 func (r *Recorder) render(messages []string, width int, color bool) string {
+	describeErrors(r.values)
 	sort.Slice(r.values, func(i, j int) bool { return r.values[i].pos < r.values[j].pos })
 	var out strings.Builder
 	values := r.values
@@ -189,6 +190,9 @@ func (r *Recorder) writeDiff(out *strings.Builder, c comparison, color bool) {
 	}
 	got, want := r.at(c.got), r.at(c.want)
 	if got != nil && want != nil {
+		if errorAndNil(got.value, want.value) || errorAndNil(want.value, got.value) {
+			return
+		}
 		d := diff(want.value, c.wantExpr, got.value, c.gotExpr, color)
 		out.WriteString(d)
 		if !strings.HasSuffix(d, "\n") {
