@@ -64,9 +64,11 @@ and `maps.Equal` when it captures both operands. With `&&` and `||`, only
 failed comparisons that contribute to the failure get a diff.
 
 For `err == nil`, the diagram shows the concrete error type and message
-without a redundant diff against nil. On failure gopwt calls `Error()` once
-per captured error and reuses the message for comparisons. It skips typed
-nil receivers and reports a panic in `Error()` without losing the assertion.
+without a redundant diff against nil. On failure, gopwt calls `Error()`
+once per captured error, reusing the message for repeated pointers.
+It skips typed nil receivers and catches panics from `Error()`. If two
+messages match or one operand is a constant, the diff compares the
+underlying values.
 
 See [examples of missing values and diffs](docs/limitations.md) for other
 cases and ways to get more detail.

@@ -30,7 +30,7 @@ func testCommonReports(t *testing.T, out string) {
 		{"a.OK(t, ready && &got == nil)", []string{"[<nil>] nil"}},
 		{"a.OK(t, ready && seq.Equal(left, right))", []string{"[[]int] right"}},
 		{"a.OK(t, seq.Equal[[]int, int](left, right))", []string{"[[]int] right"}},
-		{"a.OK(t, bytes.Equal([]byte{3}, []byte{5}))", []string{"[[]uint8] []byte{5}"}},
+		{"a.OK(t, bytes.Equal([]byte{3}, []byte{5}))", []string{"[[]byte] []byte{5}"}},
 		{"a.OK(t, maps.Equal(map[int]int{0: 3}, map[int]int{0: 5}))", []string{"[map[int]int] map[int]int{0: 5}"}},
 		{"a.OK(t, got == want && got == 17)", []string{"[int] want"}},
 		{"a.OK(t, got == want || got == 17)", []string{"[int] want", "[int] 17"}},

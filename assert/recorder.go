@@ -115,11 +115,7 @@ func (r *Recorder) report(messages []string) string {
 }
 
 func (r *Recorder) render(messages []string, width int, color bool) string {
-	for i, v := range r.values {
-		if err, ok := v.value.(error); ok {
-			r.values[i].value = describeError(err)
-		}
-	}
+	describeErrors(r.values)
 	sort.Slice(r.values, func(i, j int) bool { return r.values[i].pos < r.values[j].pos })
 	var out strings.Builder
 	values := r.values

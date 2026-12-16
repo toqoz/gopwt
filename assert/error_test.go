@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -101,5 +102,57 @@ func TestPassingAssertionDoesNotFormatErrors(t *testing.T) {
 	r.OK(t, true)
 	if err.calls != 0 {
 		t.Fatalf("successful assertion called Error %d times", err.calls)
+	}
+}
+
+type validationError struct {
+	Field string
+	Code  int
+}
+
+func (v validationError) Error() string { return "invalid " + v.Field }
+
+func TestErrorDetails(t *testing.T) {
+	a, b := validationError{"name", 2}, validationError{"name", 1}
+	for _, got := range []string{errorReport(a, b), errorReport(&a, &b)} {
+		if strings.Count(got, "invalid name") != 2 || !strings.Contains(got, "Code:") || !strings.Contains(got, "[-1-]{+2+}") {
+			t.Error(got)
+		}
+	}
+}
+
+func TestErrorConstant(t *testing.T) {
+	c := constantValue{"syscall.Errno", fmt.Sprint(uintptr(syscall.ENOENT))}
+	for _, pair := range [][2]any{{syscall.EACCES, c}, {c, syscall.EACCES}} {
+		got := errorReport(pair[0], pair[1])
+		_, body, _ := strings.Cut(got, "@@")
+		if !strings.Contains(body, c.repr) || !strings.Contains(body, fmt.Sprint(uintptr(syscall.EACCES))) || strings.Contains(body, syscall.EACCES.Error()) {
+			t.Error(got)
+		}
+	}
+}
+
+func TestErrorControlCharacters(t *testing.T) {
+	got := errorReport(errors.New("compile failed:\n\tmain.go:4\r\x1b"), errors.New("compile failed:\n    main.go:3"))
+	if !strings.Contains(got, "compile failed:\n"+`\tmain.go:4\r\x1b`) || strings.ContainsAny(got, "\x1b\r\t") || strings.Contains(got, `"compile failed`) {
+		t.Error(got)
+	}
+}
+
+func TestSharedErrorPointer(t *testing.T) {
+	err := &fileError{path: "test"}
+	for i := 1; i <= 2; i++ {
+		var r Recorder
+		r.Start("err == nil || err == other", "").Compare(0, "err", 7, "nil", 4).Compare(14, "err", 21, "other", 18)
+		r.record(0, err)
+		r.record(4, false)
+		r.record(7, nil)
+		r.record(14, err)
+		r.record(18, false)
+		r.record(21, errors.New("other"))
+		got := r.render(nil, 0, false)
+		if err.calls != i || strings.Count(got, "*assert.fileError: open test") != 2 {
+			t.Errorf("called %d times:\n%s", err.calls, got)
+		}
 	}
 }
