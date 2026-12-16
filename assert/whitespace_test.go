@@ -6,11 +6,15 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
 func TestWhitespaceInWholeLineChanges(t *testing.T) {
 	for _, tc := range []struct{ name, want, got, part string }{
 		{"indent", "\t\tfmt.Println(\"hello\")", "\t\tlog.Fatal(err)", "-\t\tfmt.Println(\"hello\")\n+\t\tlog.Fatal(err)\n"},
+		{"no other spacing", "山田　太郎", "鈴木次郎", "-山田　太郎\n+鈴木次郎\n"},
+		{"new indent", "var x = 1", "var (\n\tx = 1\n)", "+var (\n+\tx = 1\n+)"},
 		{"wide space", "山田　太郎", "鈴木　次郎", "-山田　太郎\n+鈴木　次郎\n"},
 		{"tab to spaces", "\talpha", "    bravo", "-\\talpha\n+    bravo\n"},
 		{"different spacing", "old　name", "new text", "-old\\u3000name\n+new text\n"},
@@ -87,11 +91,24 @@ func FuzzLineWhitespace(f *testing.F) {
 	f.Add("\tname　A\r\nend", "\tname\tB\n")
 	f.Add("\x00\t\xff\n\n\tbytes", "\x1b\t\\xff\n\ttext")
 	f.Add("\t\nanchor\n", "anchor\n\\t")
+	f.Add("a\tb\tc\na\tb\tc", "a  b\tc\na\u00a0b\tc")
+	f.Add("a b\nx\u200dy", "a  b\nxy")
+	f.Add("x\ty\np\nx\\ty", "x y\nq\nx\\\\ty")
+	f.Add(" \n", "\\x\u200d20")
+	f.Add("\\\t", "\\\u200d\\t\n")
+	const common = `\\\u200dt` + "\n"
+	f.Add(common+"\t", common+"\\\u200dt")
+	f.Add("x\t\\t\nx\t\t\\t", "x \\\\t\nx\t\\t")
 	f.Fuzz(func(t *testing.T, a, b string) {
 		lines := lineEdits(a, b)
 		raw := slices.Clone(lines)
 		displayEdits(lines, true)
 		seen := make(map[string]string)
+		type sources struct {
+			first    string
+			multiple bool
+		}
+		removed, added := map[string]sources{}, map[string]sources{}
 		for i, d := range lines {
 			s := d.Text
 			key := strings.TrimSuffix(s, "\n")
@@ -100,6 +117,19 @@ func FuzzLineWhitespace(f *testing.F) {
 				t.Fatalf("%q and %q both rendered as %q", prev, source, key)
 			}
 			seen[key] = source
+			if d.Type != diffmatchpatch.DiffEqual {
+				// Check both directions, including duplicate rows on either side.
+				mine, other := removed, added
+				if d.Type == diffmatchpatch.DiffInsert {
+					mine, other = added, removed
+				}
+				key = foldedLine(key)
+				if prev, ok := other[key]; ok && (prev.multiple || prev.first != source) {
+					t.Fatalf("ambiguous line after folding whitespace: %q in %q vs %q", key, a, b)
+				}
+				prev, ok := mine[key]
+				mine[key] = sources{source, prev.multiple || ok && prev.first != source}
+			}
 			if d.Type != raw[i].Type || strings.HasSuffix(s, "\n") != strings.HasSuffix(raw[i].Text, "\n") || strings.Contains(strings.TrimSuffix(s, "\n"), "\n") ||
 				!utf8.ValidString(s) || strings.ContainsAny(s, "\x00\r\x1b") {
 				t.Fatalf("line %d changed shape: %q -> %q", i, raw[i].Text, s)
@@ -179,12 +209,18 @@ func TestEscapeChain(t *testing.T) {
 	}
 }
 
+// Treat leading indentation as a single space, just like any other run.
+func foldedLine(line string) string {
+	line = strings.ReplaceAll(line, "\u200d", "")
+	return strings.Join(strings.Fields("["+line+"]"), " ")
+}
+
 func TestLargeReplacementKeepsIndentation(t *testing.T) {
 	a := strings.Repeat("\talpha\tfield\n", 100)
 	b := strings.Repeat("\tbravo\tfield\n", 100)
 	got := diff(a, "a", b, "b", false)
-	if strings.Count(got, "-\talpha\\tfield\n") != 100 || strings.Count(got, "+\tbravo\\tfield\n") != 100 {
-		t.Fatal("expected raw indentation and escaped separators on every line")
+	if strings.Count(got, "-\talpha\tfield\n") != 100 || strings.Count(got, "+\tbravo\tfield\n") != 100 {
+		t.Fatal("expected raw indentation and separators on every line")
 	}
 }
 
@@ -198,5 +234,69 @@ func BenchmarkDisplayReplacement(b *testing.B) {
 				displayEdits(slices.Clone(lines), true)
 			}
 		})
+	}
+}
+
+func TestSharedBodySpacing(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"8081\titem-887\t347\tpending\n2081\titem-318\t425\tpending\n0456\titem-300\t194\tclosed\n7563\titem-213\t456\topen",
+			"6104\titem-854\t230\topen\n1532\titem-531\t863\tclosed\n4238\titem-111\t901\topen\n3198\titem-405\t715\tpending"},
+		{strings.Repeat("山田　太郎　様"+strings.Repeat("あ", 30)+"\n", 5),
+			strings.Repeat("鈴木　次郎　様"+strings.Repeat("え", 30)+"\n", 5)},
+	} {
+		out := diff(pair[0], "a", pair[1], "b", false)
+		if strings.Contains(out, `\t`) || strings.Contains(out, `\u3000`) {
+			t.Error(out)
+		}
+	}
+}
+
+func TestAmbiguousSpacingAcrossHunks(t *testing.T) {
+	pad := strings.Repeat("same\n", 20)
+	for _, tc := range []struct{ a, b, part string }{
+		{"id\tname\tage", "id     name\tage", `id\tname`},
+		{"山田　太郎", "山田  太郎", `山田\u3000太郎`},
+		{"x\u00a0y", "x y", `x\u00a0y`},
+		{"x\u200dy", "xy", `x\u200dy`},
+		{"a\tb  c", "a\tb c", "a\tb\\x20\\x20c"},
+	} {
+		a, b := tc.a+"\n"+tc.a+"\n"+pad, pad+tc.b
+		for _, pair := range [][2]string{{a, b}, {b, a}} {
+			got := diff(pair[0], "a", pair[1], "b", false)
+			if strings.Count(got, tc.part) != 2 || strings.Count(got, "@@ -") != 2 {
+				t.Errorf("want %q twice in\n%s", tc.part, got)
+			}
+		}
+	}
+}
+
+func TestSpacingEscapeChain(t *testing.T) {
+	a := "id\tname\tage\nx\ty\nliteral:\\t\n"
+	b := "id     name\tage\nz\tq\nid\\tname\tage\nid\\\\tname\tage\n"
+	got := diff(a, "a", b, "b", false)
+	for _, part := range []string{"-id\\tname\tage\n", "-literal:\\\\t\n", "+id\\\\tname\tage\n", "+id\\\\\\\\tname\tage\n"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("want %q in\n%s", part, got)
+		}
+	}
+}
+
+func TestJoinerInsideLiteralEscape(t *testing.T) {
+	a, b := " \n", "\\x\u200d20"
+	lines := lineEdits(a, b)
+	displayEdits(lines, true)
+	if len(lines) != 2 || foldedLine(strings.TrimSuffix(lines[0].Text, "\n")) == foldedLine(lines[1].Text) {
+		t.Fatalf("literal escape still ambiguous: %#v", lines)
+	}
+}
+
+func TestLiteralBackslashesInPaths(t *testing.T) {
+	a := "input:\t\npath: C:\\Users\\alice"
+	b := "output:\\t\npath: D:\\Users\\bob"
+	got := diff(a, "a", b, "b", false)
+	for _, part := range []string{`-input:\t`, `+output:\\t`, `-path: C:\Users\alice`, `+path: D:\Users\bob`} {
+		if !strings.Contains(got, part) {
+			t.Errorf("missing %q in\n%s", part, got)
+		}
 	}
 }

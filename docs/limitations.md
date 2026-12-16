@@ -65,21 +65,26 @@ Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
 The diagram uses Go literals, including `[]byte("hello\x00")`.
 Diffs match the original text before escaping individual bytes. Quotes,
 paths and shared indentation stay readable even when entire lines change.
-For a block of replaced lines, a tab used for indentation on both sides
-stays a tab at every depth. If one side has no indented lines, gopwt
-checks the adjacent unchanged lines for the indentation style.
 
-Changed tabs, wide spaces and zero-width joiners appear as `\t`, `\u3000` and
-`\u200d`. For whole-line replacements with more than 1 KiB of combined
-text after indentation, gopwt skips character matching inside the lines
-and escapes these characters even when shared. Invalid bytes and terminal
-controls are always escaped. If a literal escape would make two different
-lines look identical, gopwt doubles the literal backslash.
+For whole-line replacements, gopwt compares indentation and internal
+spacing separately across the block. A tab used in both inputs stays a
+tab, even in a large TSV file. If the other side has no spacing in that
+part, the original spacing stays visible too. Switching from tabs to
+spaces makes the tabs appear as `\t`.
 
-Added or removed lines, including text compared with an empty byte slice,
-keep their indentation and internal spacing. Trailing whitespace is escaped
-so that whitespace-only lines and empty final TSV fields remain visible.
-A final ASCII space appears as `\x20` on a whole changed line.
+Across all hunks, gopwt checks whether different removed and added lines
+would look alike after collapsing runs of spaces and tabs and ignoring
+zero-width joiners. It escapes the runs that differ, including changes
+in indentation depth. For example, if only the first tab in `id<TAB>name<TAB>age`
+changes to spaces, the second tab remains intact. If the values also
+change, the diff may leave a changed separator unmarked when other rows
+still use it. Inline character diffs highlight spacing changes directly.
+
+Trailing whitespace is visible, including whitespace-only lines and
+empty final TSV fields. An escaped ASCII space appears as `\x20`, a wide
+space as `\u3000` and a zero-width joiner as `\u200d`. Invalid bytes and
+terminal controls are always escaped. A literal `\t` appears as `\\t`
+when the same report uses `\t` to represent a tab.
 
 If at least a quarter of the bytes in either slice are invalid UTF-8 or
 control characters (except tabs and line endings), both sides use hex.

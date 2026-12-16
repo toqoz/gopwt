@@ -29,13 +29,20 @@ func contextualSpace(r rune) bool {
 // Report text uses the original punctuation and line breaks. Make tabs and
 // spacing visible in edits, and never pass terminal controls through.
 func displayText(s string, changed bool) string {
+	if changed {
+		return escapeText(s, nil)
+	}
+	return escapeText(s, contextualSpace)
+}
+
+func escapeText(s string, keep func(rune) bool) string {
 	var out strings.Builder
 	start := 0
 	for i, r := range s {
 		if r == '\n' || (r != utf8.RuneError && unicode.IsPrint(r)) {
 			continue
 		}
-		if !changed && contextualSpace(r) {
+		if keep != nil && keep(r) {
 			continue
 		}
 		_, size := utf8.DecodeRuneInString(s[i:])

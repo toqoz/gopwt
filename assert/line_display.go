@@ -1,9 +1,10 @@
 package assert
 
 import (
+	"iter"
+	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
@@ -16,65 +17,140 @@ func displayUnpaired(s string) string {
 	}
 	lines := splitLines([]diffmatchpatch.Diff{{Type: diffmatchpatch.DiffInsert, Text: s}})
 	displayEdits(lines, true)
-	return joinLines(lines)
-}
-
-// Keep the originals for line matching, inline replacements and collision
-// detection. Only the presentation copy is modified.
-func displayLines(raw, shown []diffmatchpatch.Diff) {
-	for i := 0; i < len(raw); {
-		if raw[i].Type == diffmatchpatch.DiffEqual {
-			shown[i].Text = displayText(raw[i].Text, false)
-			i++
-			continue
-		}
-		start := i
-		for i < len(raw) && raw[i].Type != diffmatchpatch.DiffEqual {
-			i++
-		}
-		var before, after string
-		if start > 0 {
-			before = raw[start-1].Text
-		}
-		if i < len(raw) {
-			after = raw[i].Text
-		}
-		displayLineChanges(shown[start:i], before, after)
-	}
-	distinguishLines(raw, shown)
-}
-
-// Indentation is a property of the block. A tab used for indentation on
-// both sides stays a tab at every depth, regardless of character alignment.
-// A tab inside a field does not count as indentation.
-func indentation(s string) string {
-	i := strings.IndexFunc(s, func(r rune) bool { return r != '\t' && !unicode.Is(unicode.Zs, r) })
-	if i < 0 || s[i:] == "\n" || s[i:] == "\r\n" {
-		return "" // whitespace-only line
-	}
-	return s[:i]
-}
-
-func indentStyle(lines []diffmatchpatch.Diff) map[rune]bool {
-	style := make(map[rune]bool)
+	var out strings.Builder
 	for _, line := range lines {
-		for _, r := range indentation(line.Text) {
-			style[r] = true
+		out.WriteString(line.Text)
+	}
+	return out.String()
+}
+
+type spacing map[rune]bool
+
+func (s spacing) keep(r rune) bool {
+	if len(s) == 0 {
+		return contextualSpace(r)
+	}
+	return s[r]
+}
+
+// A field separator says nothing about how a block is indented.
+// Trailing whitespace belongs to neither part and is always visible.
+type lineStyle struct {
+	indent, body spacing
+}
+
+func lineParts(s string) (indent, body, tail string) {
+	text := strings.TrimRightFunc(s, unicode.IsSpace)
+	body = strings.TrimLeftFunc(text, func(r rune) bool {
+		return r == '\t' || unicode.Is(unicode.Zs, r)
+	})
+	return text[:len(text)-len(body)], body, s[len(text):]
+}
+
+func styleOf(lines []diffmatchpatch.Diff) lineStyle {
+	style := lineStyle{spacing{}, spacing{}}
+	for _, d := range lines {
+		indent, body, _ := lineParts(d.Text)
+		for _, r := range indent {
+			style.indent[r] = true
+		}
+		for _, r := range body {
+			if contextualSpace(r) {
+				style.body[r] = true
+			}
 		}
 	}
 	return style
 }
 
-func displayIndent(s string, other map[rune]bool) string {
+func (other lineStyle) display(s string) string {
+	indent, body, tail := lineParts(s)
+	text := escapeText(indent, other.indent.keep) + escapeText(body, other.body.keep)
+	if tail != "" {
+		trailing := strings.TrimRight(tail, " ")
+		text += displayText(trailing, true) + strings.Repeat(`\x20`, len(tail)-len(trailing))
+	}
+	return text
+}
+
+func visibleSpacing(s string) string {
+	return strings.ReplaceAll(displayText(s, true), " ", `\x20`)
+}
+
+// Match indentation and separators independently within each replacement.
+// Keep literal backslashes doubled until all generated escapes are known.
+func displayLines(raw, shown []diffmatchpatch.Diff) {
+	for i, d := range raw {
+		line := strings.TrimSuffix(d.Text, "\n")
+		shown[i].Text = strings.ReplaceAll(line, `\`, `\\`)
+	}
+	for i := 0; i < len(raw); {
+		if raw[i].Type == diffmatchpatch.DiffEqual {
+			shown[i].Text = displayText(shown[i].Text, false)
+			i++
+			continue
+		}
+		start := i
+		for i < len(raw) && raw[i].Type == diffmatchpatch.DiffDelete {
+			i++
+		}
+		split := i
+		for i < len(raw) && raw[i].Type == diffmatchpatch.DiffInsert {
+			i++
+		}
+		left, right := styleOf(shown[start:split]), styleOf(shown[split:i])
+		for j := start; j < i; j++ {
+			other := right
+			if j >= split {
+				other = left
+			}
+			shown[j].Text = other.display(shown[j].Text)
+		}
+	}
+	distinguishLines(raw, shown)
+	for i, d := range raw {
+		if strings.HasSuffix(d.Text, "\n") {
+			shown[i].Text += "\n"
+		}
+	}
+}
+
+// Yield each run of spaces and joiners with its byte offset.
+func spacingRuns(s string) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		start := -1
+		for i, r := range s {
+			if contextualSpace(r) {
+				if start < 0 {
+					start = i
+				}
+			} else if start >= 0 {
+				if !yield(start, s[start:i]) {
+					return
+				}
+				start = -1
+			}
+		}
+		if start >= 0 {
+			yield(start, s[start:])
+		}
+	}
+}
+
+// Fold runs of spaces to one column and ignore zero-width joiners. Keep
+// leading indentation distinct from no indentation at all.
+func spacingKey(s string) string {
 	var out strings.Builder
 	start := 0
-	for i, r := range s {
-		if r == ' ' || other[r] {
+	for i, run := range spacingRuns(s) {
+		if run == " " {
 			continue
 		}
 		out.WriteString(s[start:i])
-		out.WriteString(displayText(string(r), true))
-		start = i + utf8.RuneLen(r)
+		if strings.Trim(run, "\u200d") != "" {
+			out.WriteByte(' ')
+		}
+		start = i + len(run)
 	}
 	if start == 0 {
 		return s
@@ -83,151 +159,171 @@ func displayIndent(s string, other map[rune]bool) string {
 	return out.String()
 }
 
-func displayLineChanges(group []diffmatchpatch.Diff, before, after string) {
-	split := 0
-	for split < len(group) && group[split].Type == diffmatchpatch.DiffDelete {
-		split++
+// Only expose runs that differ. In a TSV row, the other delimiters can
+// stay literal tabs even when a single field separator changes.
+func distinguishSpacing(lines []diffmatchpatch.Diff, ids []int) {
+	// Index runs by the number of non-spacing bytes that precede them.
+	// A missing joiner then leaves the remaining columns aligned.
+	type match struct {
+		run   string
+		count int
 	}
-	old, added := group[:split], group[split:]
-	if len(old) == 0 || len(added) == 0 {
-		for i, d := range group {
-			group[i].Text = displayContent(d.Text)
-		}
-		return
-	}
-	left, right := indentStyle(old), indentStyle(added)
-	// An unindented declaration can be replaced together with an extra
-	// line of its body. Only borrow context when that side has no style.
-	for _, style := range []map[rune]bool{left, right} {
-		if len(style) == 0 {
-			for _, r := range indentation(before) + indentation(after) {
-				style[r] = true
+	shared := map[int]match{}
+	for _, i := range ids {
+		spaces := 0
+		for pos, run := range spacingRuns(lines[i].Text) {
+			col := pos - spaces
+			m := shared[col]
+			if m.count == 0 || m.run == run {
+				shared[col] = match{run, m.count + 1}
 			}
+			spaces += len(run)
 		}
 	}
-	prefixes := make([]string, len(group))
-	for i, d := range group {
-		// A whitespace-only line has no body to align.
-		if strings.TrimSpace(d.Text) == "" {
-			line := strings.TrimSuffix(d.Text, "\n")
-			prefixes[i] = displayContent(line)
-			group[i].Text = d.Text[len(line):]
-			continue
-		}
-		indent := indentation(d.Text)
-		group[i].Text = d.Text[len(indent):]
-		other := right
-		if i >= split {
-			other = left
-		}
-		prefixes[i] = displayIndent(indent, other)
-	}
-
-	if matchBodySpacing(old, added) {
-		edits := charaDiff(joinLines(old), joinLines(added))
-		displayEdits(edits, false)
-		restoreLines(old, edits, diffmatchpatch.DiffInsert)
-		restoreLines(added, edits, diffmatchpatch.DiffDelete)
-	} else {
-		for i, d := range group {
-			group[i].Text = displayText(d.Text, true)
-		}
-	}
-	for i, d := range group {
-		group[i].Text = prefixes[i] + showTrailingWhitespace(d.Text)
-	}
-}
-
-// A second character diff is only useful for small blocks with possible
-// matches inside the text. Bound its input instead of relying on a timer.
-func matchBodySpacing(old, added []diffmatchpatch.Diff) bool {
-	const budget = 1024
-	size := 0
-	for _, side := range [][]diffmatchpatch.Diff{old, added} {
-		found := false
-		for _, d := range side {
-			size += len(d.Text)
-			if size > budget {
-				return false
+	for _, i := range ids {
+		s := lines[i].Text
+		var out strings.Builder
+		start, spaces := 0, 0
+		for pos, run := range spacingRuns(s) {
+			if shared[pos-spaces].count != len(ids) {
+				out.WriteString(s[start:pos])
+				out.WriteString(visibleSpacing(run))
+				start = pos + len(run)
 			}
-			if !found && strings.ContainsFunc(d.Text, func(r rune) bool { return r == '\\' || (r != ' ' && contextualSpace(r)) }) {
-				found = true
-			}
+			spaces += len(run)
 		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
-func showTrailingWhitespace(s string) string {
-	line := strings.TrimSuffix(s, "\n")
-	body := strings.TrimRightFunc(line, unicode.IsSpace)
-	if len(body) == len(line) {
-		return s
-	}
-	tail := displayText(line[len(body):], true)
-	return body + strings.ReplaceAll(tail, " ", `\x20`) + s[len(line):]
-}
-
-func joinLines(lines []diffmatchpatch.Diff) string {
-	var out strings.Builder
-	for _, line := range lines {
-		out.WriteString(line.Text)
-	}
-	return out.String()
-}
-
-// lineEdits retains every LF. Escaping changes only the text within a line.
-func restoreLines(lines, edits []diffmatchpatch.Diff, skip diffmatchpatch.Operation) {
-	var out strings.Builder
-	for _, edit := range edits {
-		if edit.Type != skip {
-			out.WriteString(edit.Text)
-		}
-	}
-	for line := range strings.SplitAfterSeq(out.String(), "\n") {
-		if line != "" {
-			lines[0].Text = line
-			lines = lines[1:]
-		}
+		out.WriteString(s[start:])
+		lines[i].Text = out.String()
 	}
 }
 
-// Compare visible line bodies across the entire report, including separate
-// hunks. Keep LF metadata out of the key. If doubling a literal backslash
-// would collide with another line, protect that line too.
-func distinguishLines(raw, shown []diffmatchpatch.Diff) {
-	indices := make(map[string][]int)
-	var conflicts []string
+// Collect whole-line replacements across hunk boundaries. Keep every
+// occurrence because either side may repeat a line.
+type lineGroup struct {
+	ids                       []int
+	removed, added, different bool
+}
+
+func indexLines(groups map[string]lineGroup, shown []diffmatchpatch.Diff, escapesOnly bool) {
 	for i, d := range shown {
-		if !strings.Contains(d.Text, `\`) {
-			continue
-		}
-		key := strings.TrimSuffix(d.Text, "\n")
-		ids := indices[key]
-		if len(ids) > 0 && strings.TrimSuffix(raw[i].Text, "\n") != strings.TrimSuffix(raw[ids[0]].Text, "\n") {
-			conflicts = append(conflicts, key)
-		}
-		indices[key] = append(ids, i)
-	}
-	for len(conflicts) > 0 {
-		key := conflicts[0]
-		conflicts = conflicts[1:]
-		ids := indices[key]
-		delete(indices, key)
-		for _, i := range ids {
-			s := raw[i].Text
-			if !strings.Contains(s, `\`) {
+		// A context line never initiates a comparison, but its literal
+		// text can be the next link in a chain of escape collisions.
+		if escapesOnly {
+			if !strings.Contains(d.Text, `\`) {
 				continue
 			}
-			text := displayContent(strings.ReplaceAll(s, `\`, `\\`))
+		} else if d.Type == diffmatchpatch.DiffEqual {
+			continue
+		}
+		key := spacingKey(d.Text)
+		g := groups[key]
+		if len(g.ids) > 0 {
+			first := shown[g.ids[0]]
+			g.different = g.different || first.Text != d.Text
+		}
+		g.removed = g.removed || d.Type == diffmatchpatch.DiffDelete
+		g.added = g.added || d.Type == diffmatchpatch.DiffInsert
+		g.ids = append(g.ids, i)
+		groups[key] = g
+	}
+}
+
+func distinguishLines(raw, shown []diffmatchpatch.Diff) {
+	groups := make(map[string]lineGroup)
+	indexLines(groups, shown, false)
+	for _, g := range groups {
+		if g.removed && g.added && g.different {
+			distinguishSpacing(shown, g.ids)
+		}
+	}
+	for _, d := range raw {
+		if strings.Contains(d.Text, `\`) {
+			protectLiterals(shown)
+			break
+		}
+	}
+	// An escape can itself match a different line, e.g. a backslash,
+	// a zero-width joiner and the letter t. Recheck just those keys.
+	clear(groups)
+	indexLines(groups, shown, true)
+	var pending []string
+	for key, g := range groups {
+		if g.removed && g.added && g.different {
+			pending = append(pending, key)
+		}
+	}
+	// The fully escaped form has no invisible spacing. Follow any chain
+	// of existing spellings, visiting each group at most once.
+	for len(pending) > 0 {
+		key := pending[0]
+		pending = pending[1:]
+		g := groups[key]
+		delete(groups, key)
+		for _, i := range g.ids {
+			q := strconv.Quote(strings.TrimSuffix(raw[i].Text, "\n"))
+			text := strings.ReplaceAll(q[1:len(q)-1], " ", `\x20`)
 			shown[i].Text = text
-			next := strings.TrimSuffix(text, "\n")
-			if len(indices[next]) > 0 {
-				conflicts = append(conflicts, next)
+			if _, exists := groups[text]; exists {
+				pending = append(pending, text)
 			}
 		}
 	}
+}
+
+// Only retain doubled backslashes before an escape used in this report.
+// For example, an actual tab and the text \t must stay distinct even
+// when they occur in unrelated lines. Leave ordinary paths alone.
+func protectLiterals(shown []diffmatchpatch.Diff) {
+	used := make(map[string]bool)
+	for _, d := range shown {
+		s := d.Text
+		for {
+			i := strings.IndexByte(s, '\\')
+			if i < 0 {
+				break
+			}
+			token := firstEscape(s[i:])
+			if token == "" {
+				break
+			}
+			if token != `\\` {
+				used[token] = true
+			}
+			s = s[i+len(token):]
+		}
+	}
+	for i, d := range shown {
+		if !strings.Contains(d.Text, `\\`) {
+			continue
+		}
+		s := d.Text
+		var out strings.Builder
+		for {
+			k := strings.Index(s, `\\`)
+			if k < 0 {
+				break
+			}
+			out.WriteString(s[:k])
+			s = s[k:]
+			rest := strings.TrimLeft(s, `\`)
+			n := len(s) - len(rest)
+			// An odd run ends in a generated escape. An even one is all
+			// literal, so undo the doubling unless it could mimic one.
+			if n%2 == 0 && !used[firstEscape(s[n-1:])] {
+				n /= 2
+			}
+			out.WriteString(s[:n])
+			s = rest
+		}
+		out.WriteString(s)
+		shown[i].Text = out.String()
+	}
+}
+
+func firstEscape(s string) string {
+	_, _, tail, err := strconv.UnquoteChar(s, '"')
+	if err != nil {
+		return ""
+	}
+	return s[:len(s)-len(tail)]
 }
