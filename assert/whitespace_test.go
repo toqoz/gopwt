@@ -99,6 +99,8 @@ func FuzzLineWhitespace(f *testing.F) {
 	const common = `\\\u200dt` + "\n"
 	f.Add(common+"\t", common+"\\\u200dt")
 	f.Add("x\t\\t\nx\t\t\\t", "x \\\\t\nx\t\\t")
+	f.Add(" \nanchor\n"+`literal: \u200d`, "\\x\u200d20\nanchor\n"+`literal: \u200d`)
+	f.Add(" \nanchor\n\\\\u\u200d200d", "\\x\u200d20\nanchor\n\\u200d")
 	f.Fuzz(func(t *testing.T, a, b string) {
 		lines := lineEdits(a, b)
 		raw := slices.Clone(lines)
@@ -287,6 +289,30 @@ func TestJoinerInsideLiteralEscape(t *testing.T) {
 	displayEdits(lines, true)
 	if len(lines) != 2 || foldedLine(strings.TrimSuffix(lines[0].Text, "\n")) == foldedLine(lines[1].Text) {
 		t.Fatalf("literal escape still ambiguous: %#v", lines)
+	}
+}
+
+// Quoting a collision can introduce an escape not used in the first pass.
+func TestNewEscapeTokensProtectLiterals(t *testing.T) {
+	a := " \nanchor\n" + `literal: \u200d` + "\n"
+	b := "\\x\u200d20\nanchor\n" + `literal: \u200d` + "\n"
+	edits := lineEdits(a, b)
+	displayEdits(edits, true)
+	if len(edits) != 4 || edits[3].Text != `literal: \\u200d`+"\n" {
+		t.Fatalf("escape introduced during collision resolution was not protected: %#v", edits)
+	}
+}
+
+// Protecting a new token can itself collide with another spelling.
+func TestNewEscapeTokenCollision(t *testing.T) {
+	a := " \nanchor\n\\\\u\u200d200d\n"
+	b := "\\x\u200d20\nanchor\n\\u200d\n"
+	edits := lineEdits(a, b)
+	displayEdits(edits, true)
+	if len(edits) != 5 ||
+		edits[3].Text != `\\\\u\u200d200d`+"\n" ||
+		edits[4].Text != `\\u200d`+"\n" {
+		t.Fatalf("new escape collision not resolved: %#v", edits)
 	}
 }
 

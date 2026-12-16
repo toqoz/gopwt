@@ -2,6 +2,7 @@ package assert
 
 import (
 	"iter"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -204,7 +205,7 @@ type lineGroup struct {
 	removed, added, different bool
 }
 
-func indexLines(groups map[string]lineGroup, shown []diffmatchpatch.Diff, escapesOnly bool) {
+func indexLines(groups map[string]lineGroup, raw, shown []diffmatchpatch.Diff, escapesOnly bool) {
 	for i, d := range shown {
 		// A context line never initiates a comparison, but its literal
 		// text can be the next link in a chain of escape collisions.
@@ -218,8 +219,8 @@ func indexLines(groups map[string]lineGroup, shown []diffmatchpatch.Diff, escape
 		key := spacingKey(d.Text)
 		g := groups[key]
 		if len(g.ids) > 0 {
-			first := shown[g.ids[0]]
-			g.different = g.different || first.Text != d.Text
+			first := strings.TrimSuffix(raw[g.ids[0]].Text, "\n")
+			g.different = g.different || first != strings.TrimSuffix(raw[i].Text, "\n")
 		}
 		g.removed = g.removed || d.Type == diffmatchpatch.DiffDelete
 		g.added = g.added || d.Type == diffmatchpatch.DiffInsert
@@ -230,52 +231,73 @@ func indexLines(groups map[string]lineGroup, shown []diffmatchpatch.Diff, escape
 
 func distinguishLines(raw, shown []diffmatchpatch.Diff) {
 	groups := make(map[string]lineGroup)
-	indexLines(groups, shown, false)
+	indexLines(groups, raw, shown, false)
 	for _, g := range groups {
 		if g.removed && g.added && g.different {
 			distinguishSpacing(shown, g.ids)
 		}
 	}
+	// Without literal backslashes there is no ambiguity between generated
+	// escapes and literal text.
 	for _, d := range raw {
 		if strings.Contains(d.Text, `\`) {
-			protectLiterals(shown)
-			break
+			// Keep the doubled representation so that newly generated
+			// escapes can also protect literals in unrelated lines.
+			escaped := slices.Clone(shown)
+			quoted := make([]bool, len(shown))
+			// Each collision pass permanently quotes at least one more
+			// line, so repeated protection must terminate.
+			for {
+				protectLiterals(escaped, shown, quoted)
+				if !distinguishEscapes(raw, escaped, shown, quoted, groups) {
+					return
+				}
+			}
 		}
 	}
-	// An escape can itself match a different line, e.g. a backslash,
-	// a zero-width joiner and the letter t. Recheck just those keys.
+}
+
+// An escape can itself match a different line, e.g. a backslash,
+// a zero-width joiner and the letter t. Recheck just those keys.
+// A fully quoted line has no invisible spacing. Follow any chain
+// of existing spellings, visiting each group at most once per pass.
+func distinguishEscapes(raw, escaped, shown []diffmatchpatch.Diff, quoted []bool, groups map[string]lineGroup) bool {
 	clear(groups)
-	indexLines(groups, shown, true)
+	indexLines(groups, raw, shown, true)
 	var pending []string
 	for key, g := range groups {
 		if g.removed && g.added && g.different {
 			pending = append(pending, key)
 		}
 	}
-	// The fully escaped form has no invisible spacing. Follow any chain
-	// of existing spellings, visiting each group at most once.
+	changed := false
 	for len(pending) > 0 {
 		key := pending[0]
 		pending = pending[1:]
 		g := groups[key]
 		delete(groups, key)
 		for _, i := range g.ids {
+			if quoted[i] {
+				continue
+			}
 			q := strconv.Quote(strings.TrimSuffix(raw[i].Text, "\n"))
 			text := strings.ReplaceAll(q[1:len(q)-1], " ", `\x20`)
-			shown[i].Text = text
+			escaped[i].Text, shown[i].Text, quoted[i] = text, text, true
+			changed = true
 			if _, exists := groups[text]; exists {
 				pending = append(pending, text)
 			}
 		}
 	}
+	return changed
 }
 
 // Only retain doubled backslashes before an escape used in this report.
 // For example, an actual tab and the text \t must stay distinct even
 // when they occur in unrelated lines. Leave ordinary paths alone.
-func protectLiterals(shown []diffmatchpatch.Diff) {
+func protectLiterals(escaped, shown []diffmatchpatch.Diff, quoted []bool) {
 	used := make(map[string]bool)
-	for _, d := range shown {
+	for _, d := range escaped {
 		s := d.Text
 		for {
 			i := strings.IndexByte(s, '\\')
@@ -292,8 +314,9 @@ func protectLiterals(shown []diffmatchpatch.Diff) {
 			s = s[i+len(token):]
 		}
 	}
-	for i, d := range shown {
-		if !strings.Contains(d.Text, `\\`) {
+	for i, d := range escaped {
+		shown[i].Text = d.Text
+		if quoted[i] || !strings.Contains(d.Text, `\\`) {
 			continue
 		}
 		s := d.Text
