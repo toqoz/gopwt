@@ -62,11 +62,15 @@ and compare them there.
 ## Byte slices and UTF-8
 
 Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
-A stray control character or invalid byte appears in place, as in
-`[]byte("hello\x00")`. Line breaks stay visible in multiline diffs.
+The diagram uses Go literals, including `[]byte("hello\x00")`.
+Diffs match the original text before escaping individual bytes. Quotes,
+paths, tabs and wide spaces stay readable in unchanged text. Changed tabs
+and wide spaces appear as `\t` and `\u3000`. Invalid bytes and terminal
+controls are always escaped.
 
-If at least half of either slice consists of invalid bytes or control
-characters (except tabs and line endings), both sides of the diff use hex.
+If at least a quarter of the bytes in either slice are invalid UTF-8 or
+control characters (except tabs and line endings), both sides use hex.
+This is a heuristic. Fully printable binary data can look like text.
 `[]byte(nil)` remains distinct from `[]byte{}`.
 
 ## When a diff appears
