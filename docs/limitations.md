@@ -64,10 +64,14 @@ and compare them there.
 Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
 The diagram uses Go literals, including `[]byte("hello\x00")`.
 Diffs match the original text before escaping individual bytes. Quotes,
-paths, tabs and wide spaces stay readable in unchanged text. Emoji joined
-by a zero-width joiner stay together in unchanged text. Changed tabs, wide
-spaces and joiners appear as `\t`, `\u3000` and `\u200d`. Invalid bytes and
-terminal controls are always escaped.
+paths and shared indentation stay readable even when entire lines change.
+Changed tabs, wide spaces and zero-width joiners appear as `\t`, `\u3000` and
+`\u200d`. Invalid bytes and terminal controls are always escaped.
+
+Added or removed lines, including text compared with an empty byte slice,
+keep their indentation and internal spacing. Trailing whitespace is escaped
+so that whitespace-only lines and empty final TSV fields remain visible.
+A final ASCII space appears as `\x20` on a whole changed line.
 
 If at least a quarter of the bytes in either slice are invalid UTF-8 or
 control characters (except tabs and line endings), both sides use hex.

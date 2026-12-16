@@ -21,6 +21,11 @@ func quoteLines(s string) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
+// Keep spacing that is part of the content, including joiners in emoji.
+func contextualSpace(r rune) bool {
+	return r == '\t' || r == '\u200d' || unicode.Is(unicode.Zs, r)
+}
+
 // Report text uses the original punctuation and line breaks. Make tabs and
 // spacing visible in edits, and never pass terminal controls through.
 func displayText(s string, changed bool) string {
@@ -30,7 +35,7 @@ func displayText(s string, changed bool) string {
 		if r == '\n' || (r != utf8.RuneError && unicode.IsPrint(r)) {
 			continue
 		}
-		if !changed && (r == '\t' || r == '\u200d' || unicode.Is(unicode.Zs, r)) {
+		if !changed && contextualSpace(r) {
 			continue
 		}
 		_, size := utf8.DecodeRuneInString(s[i:])
@@ -106,15 +111,34 @@ func (b byteSlice) format(binary bool) string {
 	return b.typ + "(" + strconv.Quote(string(b.data)) + ")"
 }
 
+// A line with no counterpart is content. Keep its indentation and
+// separators, but expose trailing whitespace, including whitespace-only
+// lines and empty fields at the end of a tab-separated row.
+func displayContent(s string) string {
+	var out strings.Builder
+	for line := range strings.SplitSeq(s, "\n") {
+		body := strings.TrimRightFunc(line, unicode.IsSpace)
+		tail := displayText(line[len(body):], true)
+		out.WriteString(displayText(body, false))
+		out.WriteString(strings.ReplaceAll(tail, " ", `\x20`))
+		out.WriteByte('\n')
+	}
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
 // Format each side independently when one slice is empty. Keep physical
 // line breaks in text and let the line writer supply the final newline.
 func (b byteSlice) replacement() string {
 	if b.binary() || len(b.data) == 0 {
 		return b.format(true)
 	}
-	s := strings.TrimSuffix(string(b.data), "\n")
+	s, ended := strings.CutSuffix(string(b.data), "\n")
+	text := displayContent(s)
 	if !strings.ContainsAny(s, "\"\\\n") {
-		return b.format(false)
+		if ended {
+			text += `\n`
+		}
+		return b.typ + `("` + text + `")`
 	}
-	return displayText(s, true)
+	return text
 }
