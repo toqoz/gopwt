@@ -60,11 +60,7 @@ func (e errorValue) GoString() string {
 	if e.nilReceiver {
 		return e.text
 	}
-	text := e.text
-	if needsEscape(text) {
-		text = escapeLines(text)
-	}
-	return e.typ + ": " + text
+	return e.typ + ": " + displayText(e.text, true)
 }
 
 func errorAndNil(a, b any) bool {

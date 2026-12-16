@@ -16,7 +16,7 @@ func formatValueForDiff(a any) string {
 		return s
 	}
 	if b, ok := asBytes(a); ok {
-		return b.format(b.binary(), false)
+		return b.format(b.binary())
 	}
 	switch v := a.(type) {
 	case constantValue:
@@ -60,13 +60,13 @@ func typeName(v any) string {
 }
 
 // Choose the representation for both operands before calculating edits.
-func diffValues(want, got any) (string, string) {
+func diffValues(want, got any) (a, b string, textBytes bool) {
 	// Only compare messages to other messages. For matching messages or
 	// a typed constant on one side, show the underlying values instead.
 	left, leftErr := want.(errorValue)
 	right, rightErr := got.(errorValue)
 	if leftErr && rightErr && left.text != right.text {
-		return left.text, right.text
+		return left.text, right.text, false
 	}
 	if leftErr {
 		want = left.raw
@@ -77,82 +77,116 @@ func diffValues(want, got any) (string, string) {
 
 	if a, ok := asBytes(want); ok {
 		if b, ok := asBytes(got); ok {
-			binary := a.binary() || b.binary()
-			return a.format(binary, true), b.format(binary, true)
+			if len(a.data) == 0 || len(b.data) == 0 || a.binary() || b.binary() {
+				return a.format(true), b.format(true), false
+			}
+			return string(a.data), string(b.data), true
 		}
 	}
-	return formatValueForDiff(want), formatValueForDiff(got)
+	return formatValueForDiff(want), formatValueForDiff(got), false
 }
 
 func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
-	a, b := diffValues(want, got)
+	a, b, textBytes := diffValues(want, got)
 	if _, left := want.(errorValue); left && a == b {
 		if _, right := got.(errorValue); right {
 			return fmt.Sprintf("%s and %s are different errors with the same error message.\n", gotExpr, wantExpr)
 		}
 	}
 
-	// Addresses are identifiers. A character diff of their hex digits
-	// would show incidental similarities that vary between executions.
-	_, wantAddress := want.(address)
-	_, gotAddress := got.(address)
-	multiline := wantAddress || gotAddress
-	if (!utf8.ValidString(a) || !utf8.ValidString(b)) && !strings.Contains(a, "\n") && !strings.Contains(b, "\n") {
-		// Keep short byte escapes together instead of highlighting one hex digit.
-		a, b = strconv.Quote(a), strconv.Quote(b)
-		multiline = true
-	} else if needsEscape(a) || needsEscape(b) {
-		a, b = escapeLines(a), escapeLines(b)
+	var out strings.Builder
+	fmt.Fprintf(&out, "--- [%s] %s\n+++ [%s] %s\n", typeName(want), wantExpr, typeName(got), gotExpr)
+	fmt.Fprintf(&out, "@@ -1,%d +1,%d @@\n", strings.Count(a, "\n")+1, strings.Count(b, "\n")+1)
+
+	byLine := wholeValue(want) || wholeValue(got)
+	var edits []diffmatchpatch.Diff
+	if !byLine {
+		edits = charaDiff(a, b)
+		byLine = preferLines(edits)
 	}
-
-	diffs := charaDiff(a, b)
-	eql := "%s"
-	ins := "{+%s+}"
-	del := "[-%s-]"
-
-	total := map[diffmatchpatch.Operation]int{
-		diffmatchpatch.DiffEqual:  0,
-		diffmatchpatch.DiffInsert: 0,
-		diffmatchpatch.DiffDelete: 0,
+	if byLine {
+		edits = lineDiff(a, b)
 	}
-
-	for _, d := range diffs {
-		total[d.Type] += len(d.Text)
-		if d.Type == diffmatchpatch.DiffInsert || d.Type == diffmatchpatch.DiffDelete {
-			// if diffs have a multiline chara-diff, use line-diff instead of it
-			if strings.Contains(strings.TrimSuffix(d.Text, "\n"), "\n") {
-				multiline = true
-				break
+	displayEdits(edits)
+	if byLine && !strings.ContainsAny(a, "\"\n") && !strings.ContainsAny(b, "\"\n") {
+		// Add literal notation after matching whole, single-line values.
+		// Leave quotes and paths in structured text alone.
+		typed := textBytes && !strings.Contains(a, `\`) && !strings.Contains(b, `\`)
+		if typed || !utf8.ValidString(a) || !utf8.ValidString(b) {
+			for i, d := range edits {
+				text := `"` + d.Text + `"`
+				if typed {
+					v := want
+					if d.Type == diffmatchpatch.DiffInsert {
+						v = got
+					}
+					text = typeName(v) + "(" + text + ")"
+				}
+				edits[i].Text = text
 			}
 		}
 	}
-	// Use a line diff if over 20% of the text changed.
-	changes := total[diffmatchpatch.DiffInsert] + total[diffmatchpatch.DiffDelete]
-	if float64(changes)/float64(changes+total[diffmatchpatch.DiffEqual]) > 0.2 {
-		multiline = true
-	}
+	writeEdits(&out, edits, byLine, color)
+	return out.String()
+}
 
-	ret := ""
-	ret += fmt.Sprintf("--- [%s] %s\n", typeName(want), wantExpr)
-	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(got), gotExpr)
-	ret += "@@ -1," + strconv.Itoa(strings.Count(a, "\n")+1) + " +1," + strconv.Itoa(strings.Count(b, "\n")+1) + "@@\n"
-	if multiline {
-		diffs = lineDiff(a, b)
-		eql = " %s"
-		ins = "+%s"
-		del = "-%s"
+// Addresses have incidental similarities. Keep floating-point values
+// intact too, so each operand can be read with its full precision.
+func wholeValue(v any) bool {
+	switch x := v.(type) {
+	case address:
+		return true
+	case constantValue:
+		return x.typ == "float32" || x.typ == "float64"
+	}
+	k := reflect.ValueOf(v).Kind()
+	return k == reflect.Float32 || k == reflect.Float64
+}
+
+// Prefer whole lines when edits span lines or change over 20% of either operand.
+func preferLines(edits []diffmatchpatch.Diff) bool {
+	counts := make(map[diffmatchpatch.Operation]int)
+	for _, edit := range edits {
+		if edit.Type != diffmatchpatch.DiffEqual && strings.Contains(strings.TrimSuffix(edit.Text, "\n"), "\n") {
+			return true
+		}
+		counts[edit.Type] += utf8.RuneCountInString(edit.Text)
+	}
+	return max(counts[diffmatchpatch.DiffDelete], counts[diffmatchpatch.DiffInsert])*4 > counts[diffmatchpatch.DiffEqual]
+}
+
+// Escape after matching so a byte such as 0xb1 cannot share its last
+// digit with the literal "1". Disambiguate a literal escape only if the
+// two sides of a replacement would otherwise look identical.
+func displayEdits(edits []diffmatchpatch.Diff) {
+	var previous string
+	for i, d := range edits {
+		text := displayText(d.Text, d.Type != diffmatchpatch.DiffEqual)
+		if i > 0 && d.Type == diffmatchpatch.DiffInsert && edits[i-1].Type == diffmatchpatch.DiffDelete && edits[i-1].Text == text && previous != d.Text {
+			edits[i-1].Text = displayText(strings.ReplaceAll(previous, `\`, `\\`), true)
+			text = displayText(strings.ReplaceAll(d.Text, `\`, `\\`), true)
+		}
+		previous = d.Text
+		edits[i].Text = text
+	}
+}
+
+func writeEdits(out *strings.Builder, edits []diffmatchpatch.Diff, byLine, color bool) {
+	eql, ins, del := "%s", "{+%s+}", "[-%s-]"
+	if byLine {
+		eql, ins, del = " %s", "+%s", "-%s"
 	}
 	if color {
 		ins = "\x1b[32m" + ins + "\x1b[39m"
 		del = "\x1b[31m" + del + "\x1b[39m"
 	}
-	if multiline {
+	if byLine {
 		// End the line after the color reset, so the next line starts clean.
 		eql += "\n"
 		ins += "\n"
 		del += "\n"
 	}
-	for _, d := range diffs {
+	for _, d := range edits {
 		var format string
 		switch d.Type {
 		case diffmatchpatch.DiffInsert:
@@ -162,16 +196,10 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 		case diffmatchpatch.DiffEqual:
 			format = eql
 		}
-		ret += fmt.Sprintf(format, d.Text)
+		fmt.Fprintf(out, format, d.Text)
 	}
-
-	return ret
 }
 
-func charaDiff(a, b string) []diffmatchpatch.Diff {
-	dmp := diffmatchpatch.New()
-	return dmp.DiffMain(a, b, true)
-}
 func lineDiff(a, b string) []diffmatchpatch.Diff {
 	dmp := diffmatchpatch.New()
 	a, b, c := dmp.DiffLinesToChars(a, b)

@@ -156,3 +156,11 @@ func TestSharedErrorPointer(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorQuotesAndPaths(t *testing.T) {
+	const prefix = "compile:\n\t" + `"C:\Users\alice\main.go"`
+	got := errorReport(errors.New(prefix+": line 2"), errors.New(prefix+": line 1"))
+	if strings.Count(got, `"C:\Users\alice\main.go"`) != 3 || !strings.Contains(got, `\t"C:\Users\alice\main.go"`) {
+		t.Error(got)
+	}
+}

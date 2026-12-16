@@ -9,9 +9,9 @@ import (
 	"unicode/utf8"
 )
 
-// Quote each line separately. Keep real newlines for the diff and escape
-// literal backslashes so a byte like 0xff cannot look like the text \xff.
-func escapeLines(s string) string {
+// Quote each line separately so actual newlines in a diagram can be
+// distinguished from a literal backslash followed by the letter n.
+func quoteLines(s string) string {
 	var out strings.Builder
 	for line := range strings.SplitSeq(s, "\n") {
 		q := strconv.Quote(line)
@@ -21,10 +21,29 @@ func escapeLines(s string) string {
 	return strings.TrimSuffix(out.String(), "\n")
 }
 
-func needsEscape(s string) bool {
-	return !utf8.ValidString(s) || strings.ContainsFunc(s, func(r rune) bool {
-		return r != '\n' && !unicode.IsPrint(r)
-	})
+// Report text uses the original punctuation and line breaks. Make tabs and
+// spacing visible in edits, and never pass terminal controls through.
+func displayText(s string, changed bool) string {
+	var out strings.Builder
+	start := 0
+	for i, r := range s {
+		if r == '\n' || (r != utf8.RuneError && unicode.IsPrint(r)) {
+			continue
+		}
+		if !changed && (r == '\t' || unicode.Is(unicode.Zs, r)) {
+			continue
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		out.WriteString(s[start:i])
+		q := strconv.Quote(s[i : i+size])
+		out.WriteString(q[1 : len(q)-1])
+		start = i + size
+	}
+	if start == 0 {
+		return s
+	}
+	out.WriteString(s[start:])
+	return out.String()
 }
 
 func asString(v any) (string, bool) {
@@ -66,7 +85,7 @@ func asBytes(v any) (byteSlice, bool) {
 }
 
 // An occasional bad byte or control character is more useful in context.
-// Use hex when at least half the input consists of such bytes.
+// Use hex when at least a quarter the input consists of such bytes.
 func (b byteSlice) binary() bool {
 	bad := 0
 	for data := b.data; len(data) > 0; {
@@ -77,16 +96,12 @@ func (b byteSlice) binary() bool {
 		}
 		data = data[n:]
 	}
-	return bad > 0 && bad >= len(b.data)-bad
+	return bad > 0 && bad > (len(b.data)-1)/4
 }
 
-func (b byteSlice) format(binary, multiline bool) string {
+func (b byteSlice) format(binary bool) string {
 	if len(b.data) == 0 || binary {
 		return b.typ + strings.TrimPrefix(fmt.Sprintf("%#v", b.data), "[]byte")
 	}
-	s := string(b.data)
-	if multiline {
-		return b.typ + `("` + escapeLines(s) + `")`
-	}
-	return b.typ + "(" + strconv.Quote(s) + ")"
+	return b.typ + "(" + strconv.Quote(string(b.data)) + ")"
 }
