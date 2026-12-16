@@ -59,6 +59,22 @@ when a test helper accepts a `bool` and calls `assert.OK(t, ok)` inside it.
 Keep the comparison in the assertion, or pass both values to the helper
 and compare them there.
 
+## Byte slices and UTF-8
+
+Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
+The diagram uses Go literals, including `[]byte("hello\x00")`.
+Diffs match the original text before escaping individual bytes. Quotes,
+paths, tabs and wide spaces stay readable in unchanged text. Emoji joined
+by a zero-width joiner stay together in unchanged text. Changed tabs, wide
+spaces and joiners appear as `\t`, `\u3000` and `\u200d`. Invalid bytes and
+terminal controls are always escaped.
+
+If at least a quarter of the bytes in either slice are invalid UTF-8 or
+control characters (except tabs and line endings), both sides use hex.
+This is a heuristic. Fully printable binary data can look like text.
+When one slice is empty, the diff shows `[]byte(nil)` or `[]byte{}` and
+keeps the other side readable, including line breaks in text.
+
 ## When a diff appears
 
 A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
