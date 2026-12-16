@@ -59,6 +59,16 @@ when a test helper accepts a `bool` and calls `assert.OK(t, ok)` inside it.
 Keep the comparison in the assertion, or pass both values to the helper
 and compare them there.
 
+## Byte slices and UTF-8
+
+Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
+A stray control character or invalid byte appears in place, as in
+`[]byte("hello\x00")`. Line breaks stay visible in multiline diffs.
+
+If at least half of either slice consists of invalid bytes or control
+characters (except tabs and line endings), both sides of the diff use hex.
+`[]byte(nil)` remains distinct from `[]byte{}`.
+
 ## When a diff appears
 
 A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
@@ -194,13 +204,15 @@ reason and other examples, including floating-point arithmetic.
 
 ## Long values
 
-For strings and byte slices longer than 80 bytes, the diagram shows the
-type and byte count if the value appears in a diff. Otherwise it includes
-a preview of both ends. This also applies when test output goes to a log.
+For strings and byte slices wider than 120 display columns, the diagram
+shows the type and byte count if there is a diff. Otherwise it previews
+both ends. Binary previews use hex.
 
-Diffs use the full operands. An ellipsis marks omitted unchanged text.
-Changes and their surrounding context remain visible, even if two long
-strings differ only at the end.
+Diffs compare the full values. An ellipsis marks omitted unchanged text
+on a single line. Long multiline diffs show whole lines around each change.
+Each `@@` header gives the starting line and line count on both sides.
+Context stops at blank lines and can extend back to the start of a nearby
+paragraph.
 
 ## Object lifetimes and allocations
 

@@ -5,22 +5,33 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/k0kubun/pp/v3"
+	"github.com/mattn/go-runewidth"
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-func formatValueForDiff(a interface{}) string {
+func formatValueForDiff(a any) string {
+	if s, ok := asString(a); ok {
+		return s
+	}
+	if b, ok := asBytes(a); ok {
+		return b.format(b.binary(), false)
+	}
 	switch v := a.(type) {
-	case address:
-		return v.GoString()
-	case string:
-		return v
 	case constantValue:
 		if s, err := strconv.Unquote(v.repr); err == nil {
 			return s
 		}
 		return v.repr
+	case address:
+		return v.GoString()
+	case fmt.Formatter, fmt.GoStringer:
+		rv := reflect.ValueOf(v)
+		if rv.Kind() == reflect.String || isByteSlice(rv) {
+			return fmt.Sprintf("%#v", v)
+		}
 	}
 	// pp prints floats with six decimal places. Preserve enough digits
 	// to distinguish adjacent representable values, including named types.
@@ -34,6 +45,9 @@ func formatValueForDiff(a interface{}) string {
 }
 
 func typeName(v any) string {
+	if _, ok := v.([]byte); ok {
+		return "[]byte"
+	}
 	if a, ok := v.(address); ok {
 		v = a.ptr
 	}
@@ -43,21 +57,40 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
+// Choose the representation for both operands before calculating edits.
+func diffValues(want, got any) (string, string) {
+	if a, ok := asBytes(want); ok {
+		if b, ok := asBytes(got); ok {
+			binary := a.binary() || b.binary()
+			return a.format(binary, true), b.format(binary, true)
+		}
+	}
+	return formatValueForDiff(want), formatValueForDiff(got)
+}
+
 func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
-	a := formatValueForDiff(want)
-	b := formatValueForDiff(got)
+	a, b := diffValues(want, got)
 
 	// Addresses are identifiers. A character diff of their hex digits
 	// would show incidental similarities that vary between executions.
 	_, wantAddress := want.(address)
 	_, gotAddress := got.(address)
 	multiline := wantAddress || gotAddress
+	if (!utf8.ValidString(a) || !utf8.ValidString(b)) && !strings.Contains(a, "\n") && !strings.Contains(b, "\n") {
+		// Keep short byte escapes together instead of highlighting one hex digit.
+		a, b = strconv.Quote(a), strconv.Quote(b)
+		multiline = multiline || max(runewidth.StringWidth(a), runewidth.StringWidth(b)) <= maxTextWidth
+	} else if needsEscape(a) || needsEscape(b) {
+		a, b = escapeLines(a), escapeLines(b)
+	}
 
+	ret := ""
+	ret += fmt.Sprintf("--- [%s] %s\n", typeName(want), wantExpr)
+	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(got), gotExpr)
+	if useHunks(a, b) {
+		return ret + renderHunks(a, b, color)
+	}
 	diffs := charaDiff(a, b)
-	eql := "%s"
-	ins := "{+%s+}"
-	del := "[-%s-]"
-
 	total := map[diffmatchpatch.Operation]int{
 		diffmatchpatch.DiffEqual:  0,
 		diffmatchpatch.DiffInsert: 0,
@@ -80,12 +113,25 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 		multiline = true
 	}
 
-	ret := ""
-	ret += fmt.Sprintf("--- [%s] %s\n", typeName(want), wantExpr)
-	ret += fmt.Sprintf("+++ [%s] %s\n", typeName(got), gotExpr)
 	ret += "@@ -1," + strconv.Itoa(strings.Count(a, "\n")+1) + " +1," + strconv.Itoa(strings.Count(b, "\n")+1) + "@@\n"
 	if multiline {
-		diffs = lineDiff(a, b)
+		diffs = lineEdits(a, b)
+		for i := range diffs {
+			diffs[i].Text = strings.TrimSuffix(diffs[i].Text, "\n")
+		}
+	}
+	var out strings.Builder
+	out.WriteString(ret)
+	writeEdits(&out, diffs, multiline, color)
+	return out.String()
+}
+
+func writeEdits(out *strings.Builder, diffs []diffmatchpatch.Diff, multiline, color bool) {
+	eql := "%s"
+	ins := "{+%s+}"
+	del := "[-%s-]"
+
+	if multiline {
 		eql = " %s"
 		ins = "+%s"
 		del = "-%s"
@@ -109,34 +155,15 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 			format = del
 		case diffmatchpatch.DiffEqual:
 			format = eql
-			d.Text = diffContext(d.Text, i > 0, i+1 < len(diffs))
+			if !multiline {
+				d.Text = diffContext(d.Text, i > 0, i+1 < len(diffs))
+			}
 		}
-		ret += fmt.Sprintf(format, d.Text)
+		fmt.Fprintf(out, format, d.Text)
 	}
-
-	return ret
 }
 
 func charaDiff(a, b string) []diffmatchpatch.Diff {
 	dmp := diffmatchpatch.New()
 	return dmp.DiffMain(a, b, true)
-}
-func lineDiff(a, b string) []diffmatchpatch.Diff {
-	dmp := diffmatchpatch.New()
-	a, b, c := dmp.DiffLinesToChars(a, b)
-	diffs := dmp.DiffMain(a, b, false)
-	lineDiffs := dmp.DiffCharsToLines(diffs, c)
-
-	result := []diffmatchpatch.Diff{}
-	for _, ld := range lineDiffs {
-		lines := strings.Split(strings.TrimSuffix(ld.Text, "\n"), "\n")
-		const context = 3
-		if ld.Type == diffmatchpatch.DiffEqual && len(lines) > 2*context+1 {
-			lines = append(append(lines[:context], "…"), lines[len(lines)-context:]...)
-		}
-		for _, l := range lines {
-			result = append(result, diffmatchpatch.Diff{Text: l, Type: ld.Type})
-		}
-	}
-	return result
 }

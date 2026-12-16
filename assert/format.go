@@ -22,8 +22,15 @@ func format(row []posValuePair) string {
 	out.WriteByte('\n')
 	for i := len(row) - 1; i >= 0; i-- {
 		v := row[i]
-		value := fmt.Sprintf("%#v", v.value)
-		for line := range strings.SplitSeq(value, "\\n") {
+		var value string
+		if b, ok := asBytes(v.value); ok {
+			value = b.format(b.binary(), false)
+		} else if s, ok := asString(v.value); ok {
+			value = `"` + escapeLines(s) + `"`
+		} else {
+			value = fmt.Sprintf("%#v", v.value)
+		}
+		for line := range strings.SplitSeq(value, "\n") {
 			out.Write(markers[:v.pos-1])
 			out.WriteString(line)
 			out.WriteByte('\n')

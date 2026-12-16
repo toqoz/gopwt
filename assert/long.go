@@ -2,85 +2,101 @@ package assert
 
 import (
 	"fmt"
-	"reflect"
 	"strconv"
-	"unicode/utf8"
+	"strings"
+
+	"github.com/mattn/go-runewidth"
 )
 
-const maxTextBytes = 80
+const maxTextWidth = 120
 
 type preview string
 
 func (p preview) GoString() string { return string(p) }
 
 // diagramPreview only replaces the diagram's copy of a captured value.
+// Measure what will be printed. The length in the summary is still in bytes.
 func diagramPreview(value any, compared bool) any {
-	var text, typ string
-	switch v := value.(type) {
-	case []byte:
-		if len(v) <= maxTextBytes {
-			return v
+	text, ok := asString(value)
+	if b, bytes := asBytes(value); bytes {
+		if b.binary() {
+			// A hex byte and separator use at least five columns.
+			n := len(b.data)
+			if n <= maxTextWidth/5 && len(fmt.Sprintf("%#v", b.data)) <= maxTextWidth {
+				return value
+			}
+			if compared {
+				return summary(b.typ, n)
+			}
+			hex := func(p []byte) string {
+				return strings.TrimSuffix(strings.TrimPrefix(fmt.Sprintf("%#v", p), "[]byte{"), "}")
+			}
+			return summary(b.typ+"{"+hex(b.data[:4])+", …, "+hex(b.data[n-4:])+"}", n)
 		}
-		typ = "[]byte"
-		if compared {
-			return preview(fmt.Sprintf("[]byte (%d bytes)", len(v)))
-		}
-		if !utf8.Valid(v) {
-			return preview(fmt.Sprintf("[]byte{% x … % x} (%d bytes)", v[:4], v[len(v)-4:], len(v)))
-		}
-		text = string(v)
-	case constantValue:
-		if len(v.repr) <= maxTextBytes || v.repr[0] != '"' {
-			return value
-		}
-		text, _ = strconv.Unquote(v.repr)
-		typ = v.typ
-	case fmt.Formatter, fmt.GoStringer:
-		// A custom %#v representation may deliberately hide the text.
-		return v
-	default:
-		rv := reflect.ValueOf(value)
-		if rv.Kind() != reflect.String || rv.Len() <= maxTextBytes {
-			return value
-		}
-		text, typ = rv.String(), rv.Type().String()
-	}
-	if len(text) <= maxTextBytes {
+		text = string(b.data)
+	} else if !ok {
 		return value
 	}
-	if compared {
-		return preview(fmt.Sprintf("%s (%d bytes)", typ, len(text)))
+	quoted := strconv.Quote(text)
+	content := quoted[1 : len(quoted)-1]
+	if runewidth.StringWidth(content) <= maxTextWidth {
+		return value
 	}
-	sample := strconv.Quote(excerpt(text, 12, 12))
+	typ := typeName(value)
+	if compared {
+		return summary(typ, len(text))
+	}
+	sample := `"` + excerpt(content, 48, 48) + `"`
 	if typ != "string" {
 		sample = typ + "(" + sample + ")"
 	}
-	return preview(fmt.Sprintf("%s (%d bytes)", sample, len(text)))
+	return summary(sample, len(text))
 }
 
-// Keep both cuts at rune boundaries. Callers leave a gap between the ends.
+func summary(label string, n int) preview {
+	return preview(fmt.Sprintf("%s (%d bytes)", label, n))
+}
+
 func excerpt(s string, head, tail int) string {
-	for head > 0 && !utf8.RuneStart(s[head]) {
-		head--
+	left := len(runewidth.Truncate(s, head, ""))
+	right := len(s) - len(runewidth.TruncatePrefix(s, tail, ""))
+	// An escape such as \x00 or \u3000 occupies several columns but
+	// represents one value. Never leave either cut inside the escape.
+	for i := 0; i < right; {
+		n := strings.IndexByte(s[i:right], '\\')
+		if n < 0 {
+			break
+		}
+		i += n
+		_, _, rest, err := strconv.UnquoteChar(s[i:], '"')
+		if err != nil {
+			i++
+			continue
+		}
+		end := len(s) - len(rest)
+		if i < left && left < end {
+			left = i
+		}
+		if end > right {
+			right = end
+		}
+		i = end
 	}
-	for tail > 0 && !utf8.RuneStart(s[len(s)-tail]) {
-		tail--
-	}
-	return s[:head] + "…" + s[len(s)-tail:]
+	return s[:left] + "…" + s[right:]
 }
 
 // Leave context next to each edit. A leading span only needs its tail,
 // and a trailing span only needs its head.
 func diffContext(text string, before, after bool) string {
-	if len(text) <= maxTextBytes || !before && !after {
+	if runewidth.StringWidth(text) <= maxTextWidth || !before && !after {
 		return text
 	}
 	head, tail := 0, 0
 	if before {
-		head = 32
+		head = 40
 	}
 	if after {
-		tail = 32
+		tail = 40
 	}
 	return excerpt(text, head, tail)
 }
