@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/k0kubun/pp/v3"
 	"github.com/sergi/go-diff/diffmatchpatch"
@@ -16,6 +17,8 @@ func formatValueForDiff(a interface{}) string {
 		return v.GoString()
 	case string:
 		return v
+	case []byte:
+		return formatBytes(v)
 	case constantValue:
 		if s, err := strconv.Unquote(v.repr); err == nil {
 			return s
@@ -52,6 +55,13 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 	_, wantAddress := want.(address)
 	_, gotAddress := got.(address)
 	multiline := wantAddress || gotAddress
+	// The diff algorithm works on runes. Quote both sides before it can
+	// collapse distinct invalid bytes to U+FFFD or confuse them with text
+	// that literally contains a Go escape sequence.
+	if !utf8.ValidString(a) || !utf8.ValidString(b) {
+		a, b = strconv.Quote(a), strconv.Quote(b)
+		multiline = true
+	}
 
 	diffs := charaDiff(a, b)
 	eql := "%s"

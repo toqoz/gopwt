@@ -59,6 +59,14 @@ when a test helper accepts a `bool` and calls `assert.OK(t, ok)` inside it.
 Keep the comparison in the assertion, or pass both values to the helper
 and compare them there.
 
+## Byte slices and UTF-8
+
+The diagram and diff show printable UTF-8 byte slices as `[]byte("hello")`.
+Tabs and line endings are escaped. Binary data stays in hexadecimal, and
+`[]byte(nil)` remains distinct from `[]byte{}`. If either string in a
+comparison contains invalid UTF-8, the diff quotes both strings so you can
+distinguish bytes such as `\xff` and `\xfe`.
+
 ## When a diff appears
 
 A diff needs both operand values. gopwt recognizes `==`, `reflect.DeepEqual`,
