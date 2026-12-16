@@ -30,7 +30,7 @@ Taking the address of `check`, assigning to it inside a closure, or
 receiving the function as a parameter also prevents static resolution.
 Package variables, variables of a defined function type and chains such
 as `second := check` are left alone.
-An import alias such as `import check "github.com/ToQoz/gopwt/v3/assert"`
+An import alias such as `import check "github.com/toqoz/gopwt/v3/assert"`
 works because `check.OK(t, got == want)` is a direct call.
 
 These calls also produce plain failures, even with the wrapper enabled.

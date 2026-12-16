@@ -3,7 +3,7 @@ package t_run
 import (
 	"testing"
 
-	"github.com/ToQoz/gopwt/v3/assert"
+	"github.com/toqoz/gopwt/v3/assert"
 )
 
 func TestFoo(t *testing.T) {

@@ -4,8 +4,8 @@
 
 // Package gopwt provides power assertions for Go tests.
 //
-// Use [github.com/ToQoz/gopwt/v3/assert] in tests. Register
-// github.com/ToQoz/gopwt/v3/cmd/gopwt as a module tool and run
+// Use [github.com/toqoz/gopwt/v3/assert] in tests. Register
+// github.com/toqoz/gopwt/v3/cmd/gopwt as a module tool and run
 // go tool gopwt test ./..., or use go test -toolexec=gopwt with
 // an installed wrapper.
 package gopwt

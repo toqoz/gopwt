@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const assertPath = "github.com/ToQoz/gopwt/v3/assert"
+const assertPath = "github.com/toqoz/gopwt/v3/assert"
 
 // instrument returns replacements indexed by compiler argument number.
 func instrument(args []string) (changes map[int][]byte, err error) {

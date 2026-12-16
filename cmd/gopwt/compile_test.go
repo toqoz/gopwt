@@ -49,7 +49,7 @@ func TestInstrument(t *testing.T) {
 	}
 
 	bom := filepath.Join(dir, "bom_test.go")
-	in := "\xef\xbb\xbfpackage sample\nimport (\"testing\"; \"github.com/ToQoz/gopwt/v3/assert\")\nfunc TestBOM(t *testing.T) { assert.OK(t, 1 == 2) }\n"
+	in := "\xef\xbb\xbfpackage sample\nimport (\"testing\"; \"github.com/toqoz/gopwt/v3/assert\")\nfunc TestBOM(t *testing.T) { assert.OK(t, 1 == 2) }\n"
 	if err := os.WriteFile(bom, []byte(in), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestInstrument(t *testing.T) {
 	// with separate storage for each delayed assertion.
 	many := filepath.Join(dir, "many_test.go")
 	in = `package sample
-import ("testing"; "github.com/ToQoz/gopwt/v3/assert")
+import ("testing"; "github.com/toqoz/gopwt/v3/assert")
 func TestMany(t *testing.T) {
 	` + strings.Repeat("assert.OK(t, true)\n", 100) + `
 	if assert.OK(t, true); true {}

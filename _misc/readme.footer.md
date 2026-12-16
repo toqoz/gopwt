@@ -21,7 +21,7 @@ If you prefer an installed binary on your `PATH`, install it from your
 module. Reinstall it when you update gopwt or change Go toolchains.
 
 ```sh
-go install github.com/ToQoz/gopwt/v3/cmd/gopwt
+go install github.com/toqoz/gopwt/v3/cmd/gopwt
 gopwt test ./...
 go test -toolexec=gopwt ./...
 ```

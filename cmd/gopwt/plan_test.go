@@ -85,7 +85,7 @@ func testWideCalls(t *testing.T, tool string) {
 	src.WriteString(`package wide
 import (
  "testing"
- r "github.com/ToQoz/gopwt/v3/assert"
+ r "github.com/toqoz/gopwt/v3/assert"
 )
 type number int64
 func TestWide(t *testing.T) {

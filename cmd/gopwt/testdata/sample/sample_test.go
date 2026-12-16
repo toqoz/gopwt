@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	check "github.com/ToQoz/gopwt/v3/assert"
+	check "github.com/toqoz/gopwt/v3/assert"
 )
 
 func init() { fmt.Println("sample initialized") }

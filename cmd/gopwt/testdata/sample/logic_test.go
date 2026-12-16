@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/ToQoz/gopwt/v3/assert"
+	"github.com/toqoz/gopwt/v3/assert"
 )
 
 func TestLogicalReports(t *testing.T) {

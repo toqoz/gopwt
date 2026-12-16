@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ToQoz/gopwt/v3/assert"
+	"github.com/toqoz/gopwt/v3/assert"
 )
 
 func double(n int) int { return n * 2 }
