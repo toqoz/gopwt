@@ -50,7 +50,7 @@ Assertion messages:
     - total price
 --- [int] want
 +++ [int] a+b
-@@ -1,1 +1,1@@
+@@ -1,1 +1,1 @@
 -5
 +4
 ```
@@ -99,7 +99,7 @@ bar
                                   false
         --- [string] "supersuper"
         +++ [string] "supersoper"
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         supers[-u-]{+o+}per
     main_test.go:77: [FAIL Assertion]
         assert.OK(t, got == expected)
@@ -115,7 +115,7 @@ bar
                      bar"
         --- [string] expected
         +++ [string] got
-        @@ -1,4 +1,4@@
+        @@ -1,4 +1,4 @@
         foo
         baz
         bar[-2-]
@@ -134,7 +134,7 @@ bar
                      </div>"
         --- [string] expected
         +++ [string] got
-        @@ -1,5 +1,3@@
+        @@ -1,5 +1,3 @@
          <div>
         -<div>
         -foo
@@ -211,7 +211,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      1
         --- [int] incl()+incl()
         +++ [int] incl()+incl()
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -7
         +3
     main_test.go:129: [FAIL Assertion]
@@ -222,7 +222,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      5
         --- [int] incl()
         +++ [int] incl()
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -6
         +5
     main_test.go:130: [FAIL Assertion]
@@ -233,7 +233,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      7
         --- [int] incl()
         +++ [int] incl()
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -8
         +7
     main_test.go:131: [FAIL Assertion]
@@ -244,7 +244,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      9
         --- [int] incl()
         +++ [int] incl()
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -10
         +9
     main_test.go:132: [FAIL Assertion]
@@ -255,7 +255,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      11
         --- [int] incl()
         +++ [int] incl()
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -12
         +11
     main_test.go:133: [FAIL Assertion]
@@ -276,7 +276,7 @@ func TestCallWithNonIdempotentFunc(t *testing.T) {
                      4
         --- [int] 10
         +++ [int] incl2(incl2(2))
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -10
         +4
 ```
@@ -302,7 +302,7 @@ func TestSelectorExpr(t *testing.T) {
                        "gopwt"
         --- [string] "no-name"
         +++ [string] u.name
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -no-name
         +gopwt
 ```
@@ -330,7 +330,7 @@ func TestStructType(t *testing.T) {
                      false
         --- [struct { Name string }] struct{ Name string }{"foo"}
         +++ [struct { Name string }] struct{ Name string }{foox}
-        @@ -1,3 +1,3@@
+        @@ -1,3 +1,3 @@
         struct { Name string }{
           Name: "foo{+------x+}",
         }
@@ -343,7 +343,7 @@ func TestStructType(t *testing.T) {
                      false
         --- [struct { Name string }] struct{ Name string }{Name: "foo"}
         +++ [struct { Name string }] struct{ Name string }{Name: foox}
-        @@ -1,3 +1,3@@
+        @@ -1,3 +1,3 @@
         struct { Name string }{
           Name: "foo{+------x+}",
         }
@@ -380,7 +380,7 @@ func TestMapType(t *testing.T) {
             }))
         --- [map[string]string] map[string]string{\n        "a": "a",\n        k:   v,\n    }
         +++ [map[string]string] map[string]string{}
-        @@ -1,4 +1,1@@
+        @@ -1,4 +1,1 @@
         -map[string]string{
         -  "a":            "a",
         -  "b--------key": "b------value",
@@ -417,7 +417,7 @@ func TestArrayType(t *testing.T) {
              2
         --- [int] 3
         +++ [int] []int{\n        1,\n        2,\n    }[index]
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -3
         +2
 ```
@@ -458,7 +458,7 @@ func TestUnaryExpr(t *testing.T) {
                      1
         --- [int] -1
         +++ [int] +1
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         --1
         +1
     main_test.go:51: [FAIL Assertion]
@@ -469,7 +469,7 @@ func TestUnaryExpr(t *testing.T) {
                      (*string)(0x2)
         --- [*string] &b
         +++ [*string] &a
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -(*string)(0x1)
         +(*string)(0x2)
     main_test.go:58: [FAIL Assertion]
@@ -480,7 +480,7 @@ func TestUnaryExpr(t *testing.T) {
                      1
         --- [int] 0
         +++ [int] <-ch
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -0
         +1
 ```
@@ -512,7 +512,7 @@ bar` == "bar")
                          false
         --- [string] "b"
         +++ [string] "a"
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -b
         +a
     main_test.go:35: [FAIL Assertion]
@@ -521,7 +521,7 @@ bar` == "bar")
                        false
         --- [int] 2
         +++ [int] 1
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -2
         +1
     main_test.go:40: [FAIL Assertion]
@@ -534,7 +534,7 @@ bar` == "bar")
                      1
         --- [int] b
         +++ [int] a+c
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -2
         +4
     main_test.go:41: [FAIL Assertion]
@@ -549,7 +549,7 @@ bar` == "bar")
                       1
         --- [int] b
         +++ [int] (a+c)+a
-        @@ -1,1 +1,1@@
+        @@ -1,1 +1,1 @@
         -2
         +5
     main_test.go:42: [FAIL Assertion]
@@ -562,7 +562,7 @@ bar` == "bar")
              false
         --- [string] "bar"
         +++ [string] `foo\nbar`
-        @@ -1,1 +1,2@@
+        @@ -1,1 +1,2 @@
         +foo
          bar
 ```
@@ -587,7 +587,7 @@ func TestPkgValue(t *testing.T) {
                          &errors.errorString{s:"sql: no rows in result set"}
         --- [*errors.errorString] fmt.Errorf("error")
         +++ [*errors.errorString] sql.ErrNoRows
-        @@ -1,3 +1,3@@
+        @@ -1,3 +1,3 @@
          &errors.errorString{
         -  s: "error",
         +  s: "sql: no rows in result set",
@@ -642,7 +642,7 @@ func TestWithTestingRun(t *testing.T) {
                            false
             --- [int] 2
             +++ [int] 1
-            @@ -1,1 +1,1@@
+            @@ -1,1 +1,1 @@
             -2
             +1
     --- FAIL: TestWithTestingRun/B
@@ -652,7 +652,7 @@ func TestWithTestingRun(t *testing.T) {
                            false
             --- [int] 4
             +++ [int] 3
-            @@ -1,1 +1,1@@
+            @@ -1,1 +1,1 @@
             -4
             +3
 ```

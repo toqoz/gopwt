@@ -84,7 +84,7 @@ func TestNamedBytes(t *testing.T) {
 	b := json.RawMessage(`"こんにちは　世界"`)
 	typ := fmt.Sprintf("%T", b)
 	got := diff(b, "want", json.RawMessage(`null`), "got", false)
-	if !strings.Contains(got, "["+typ+"] want") || !strings.Contains(got, typ+`("\"こんにちは\u3000世界\"")`) {
+	if !strings.Contains(got, "["+typ+"] want") || !strings.Contains(got, `-"こんにちは\u3000世界"`) {
 		t.Error(got)
 	}
 	if !strings.Contains(format([]posValuePair{{pos: 1, value: b}}), `こんにちは\u3000世界`) {

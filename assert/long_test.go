@@ -201,3 +201,28 @@ func TestAdjacentChangesShareContext(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestTypeOnlyDiff(t *testing.T) {
+	type name string
+	for _, s := range []string{strings.Repeat("x", 300), strings.Repeat("row\n", 100)} {
+		got := diff(s, "a", name(s), "b", false)
+		if !strings.Contains(got, "--- [string] a") || !strings.Contains(got, "+++ [assert.name] b") || strings.Contains(got, "@@") || strings.Contains(got, s) || !strings.Contains(got, "same text") {
+			t.Error(got)
+		}
+	}
+}
+
+func TestLongCorruptedByte(t *testing.T) {
+	for _, prefix := range []string{strings.Repeat("a", 4096), strings.Repeat("row\n", 100)} {
+		got := diff(prefix+"id: 4021", "want", prefix+"id: 402\xb1", "got", false)
+		if !strings.Contains(got, `402[-1-]{+\xb1+}`) || len(got) > 240 {
+			t.Errorf("%.240s", got)
+		}
+	}
+}
+
+func TestShortHunkSpacing(t *testing.T) {
+	if got := diff(1, "a", 2, "b", false); !strings.Contains(got, "@@ -1,1 +1,1 @@\n") {
+		t.Error(got)
+	}
+}

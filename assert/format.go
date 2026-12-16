@@ -24,9 +24,9 @@ func format(row []posValuePair) string {
 		v := row[i]
 		var value string
 		if b, ok := asBytes(v.value); ok {
-			value = b.format(b.binary(), false)
+			value = b.format(b.binary())
 		} else if s, ok := asString(v.value); ok {
-			value = `"` + escapeLines(s) + `"`
+			value = `"` + quoteLines(s) + `"`
 		} else {
 			value = fmt.Sprintf("%#v", v.value)
 		}

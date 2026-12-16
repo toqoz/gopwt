@@ -129,10 +129,12 @@ func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnd
 		lines = lines[n:]
 		if edits := inlineReplacement(group); len(edits) > 0 {
 			out.WriteByte(' ')
+			displayEdits(edits)
 			writeEdits(out, edits, false, color)
 			out.WriteByte('\n')
 			continue
 		}
+		displayEdits(group)
 		for _, d := range group {
 			var ended bool
 			d.Text, ended = strings.CutSuffix(d.Text, "\n")
