@@ -192,6 +192,16 @@ and avoids forcing a read of `format` before `args()`. See the
 [capture rules](instrumentation.md#where-a-value-can-be-recorded) for the
 reason and other examples, including floating-point arithmetic.
 
+## Long values
+
+For strings and byte slices longer than 80 bytes, the diagram shows the
+type and byte count if the value appears in a diff. Otherwise it includes
+a preview of both ends. This also applies when test output goes to a log.
+
+Diffs use the full operands. An ellipsis marks omitted unchanged text.
+Changes and their surrounding context remain visible, even if two long
+strings differ only at the end.
+
 ## Object lifetimes and allocations
 
 Recording a value can keep it alive until the assertion finishes. For

@@ -100,7 +100,7 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 		ins += "\n"
 		del += "\n"
 	}
-	for _, d := range diffs {
+	for i, d := range diffs {
 		var format string
 		switch d.Type {
 		case diffmatchpatch.DiffInsert:
@@ -109,6 +109,7 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 			format = del
 		case diffmatchpatch.DiffEqual:
 			format = eql
+			d.Text = diffContext(d.Text, i > 0, i+1 < len(diffs))
 		}
 		ret += fmt.Sprintf(format, d.Text)
 	}
@@ -128,7 +129,12 @@ func lineDiff(a, b string) []diffmatchpatch.Diff {
 
 	result := []diffmatchpatch.Diff{}
 	for _, ld := range lineDiffs {
-		for _, l := range strings.Split(strings.TrimSuffix(ld.Text, "\n"), "\n") {
+		lines := strings.Split(strings.TrimSuffix(ld.Text, "\n"), "\n")
+		const context = 3
+		if ld.Type == diffmatchpatch.DiffEqual && len(lines) > 2*context+1 {
+			lines = append(append(lines[:context], "…"), lines[len(lines)-context:]...)
+		}
+		for _, l := range lines {
 			result = append(result, diffmatchpatch.Diff{Text: l, Type: ld.Type})
 		}
 	}
