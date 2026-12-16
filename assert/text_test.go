@@ -80,7 +80,7 @@ func FuzzTextDiff(f *testing.F) {
 		if oldText.String() != a || newText.String() != b {
 			t.Fatalf("byte mismatch for %q and %q: %#v", a, b, edits)
 		}
-		displayEdits(edits)
+		displayEdits(edits, false)
 		for _, d := range edits {
 			if !utf8.ValidString(d.Text) || strings.ContainsAny(d.Text, "\x00\x1b\r") {
 				t.Fatalf("invalid report text %q", d.Text)

@@ -64,10 +64,32 @@ and compare them there.
 Byte slices appear as `[]byte("hello")`. Named slices keep their type name.
 The diagram uses Go literals, including `[]byte("hello\x00")`.
 Diffs match the original text before escaping individual bytes. Quotes,
-paths, tabs and wide spaces stay readable in unchanged text. Emoji joined
-by a zero-width joiner stay together in unchanged text. Changed tabs, wide
-spaces and joiners appear as `\t`, `\u3000` and `\u200d`. Invalid bytes and
-terminal controls are always escaped.
+paths and shared indentation stay readable even when entire lines change.
+
+For whole-line replacements, gopwt compares indentation and internal
+spacing separately across the block. A tab used in both inputs stays a
+tab, even in a large TSV file. If the other side has no spacing in that
+part, the original spacing stays visible too. Switching from tabs to
+spaces makes the tabs appear as `\t`.
+
+The goal is to keep text readable while making ambiguous changes visible.
+Across all hunks, gopwt compares removed and added lines after collapsing
+whitespace runs and ignoring zero-width joiners. When different lines
+match, it escapes the runs that differ. If all matching lines use the
+same single character for indentation, their depth stays visible as
+ordinary indentation. Joiners in emoji stay intact unless they need to
+be shown to distinguish lines.
+
+For example, if only the first tab in `id<TAB>name<TAB>age`
+changes to spaces, the second tab remains intact. If the values also
+change, the diff may leave a changed separator unmarked when other rows
+still use it. Inline character diffs highlight spacing changes directly.
+
+Trailing whitespace is visible, including whitespace-only lines and
+empty final TSV fields. An escaped ASCII space appears as `\x20`, a wide
+space as `\u3000` and a zero-width joiner as `\u200d`. Invalid bytes and
+terminal controls are always escaped. A literal `\t` appears as `\\t`
+when the same report uses `\t` to represent a tab.
 
 If at least a quarter of the bytes in either slice are invalid UTF-8 or
 control characters (except tabs and line endings), both sides use hex.

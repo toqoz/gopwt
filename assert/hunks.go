@@ -2,6 +2,7 @@ package assert
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -25,7 +26,10 @@ func useHunks(a, b string) bool {
 func lineEdits(a, b string) []diffmatchpatch.Diff {
 	dmp := diffmatchpatch.New()
 	x, y, lines := dmp.DiffLinesToRunes(a, b)
-	edits := dmp.DiffCharsToLines(dmp.DiffMainRunes(x, y, false), lines)
+	return splitLines(dmp.DiffCharsToLines(dmp.DiffMainRunes(x, y, false), lines))
+}
+
+func splitLines(edits []diffmatchpatch.Diff) []diffmatchpatch.Diff {
 	var result []diffmatchpatch.Diff
 	for _, edit := range edits {
 		for line := range strings.SplitAfterSeq(edit.Text, "\n") {
@@ -80,6 +84,8 @@ func hunks(lines []diffmatchpatch.Diff) []hunk {
 
 func renderHunks(a, b string, color bool) string {
 	lines := lineEdits(a, b)
+	shown := slices.Clone(lines)
+	displayLines(lines, shown)
 	var out strings.Builder
 	oldLine, newLine, last := 1, 1, 0
 	showEnding := strings.HasSuffix(a, "\n") != strings.HasSuffix(b, "\n")
@@ -98,7 +104,7 @@ func renderHunks(a, b string, color bool) string {
 			}
 		}
 		fmt.Fprintf(&out, "@@ -%d,%d +%d,%d @@\n", hunkStart(oldLine, oldCount), oldCount, hunkStart(newLine, newCount), newCount)
-		writeHunk(&out, part, color, showEnding)
+		writeHunk(&out, part, shown[h.start:h.end], color, showEnding)
 		oldLine += oldCount
 		newLine += newCount
 		last = h.end
@@ -114,7 +120,7 @@ func hunkStart(line, count int) int {
 	return line
 }
 
-func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnding bool) {
+func writeHunk(out *strings.Builder, lines, shown []diffmatchpatch.Diff, color, showEnding bool) {
 	for len(lines) > 0 {
 		line := lines[0]
 		// Only pair an isolated replacement. Pairing unrelated lines in a
@@ -125,17 +131,16 @@ func writeHunk(out *strings.Builder, lines []diffmatchpatch.Diff, color, showEnd
 				n++
 			}
 		}
-		group := lines[:n]
-		lines = lines[n:]
+		group, display := lines[:n], shown[:n]
+		lines, shown = lines[n:], shown[n:]
 		if edits := inlineReplacement(group); len(edits) > 0 {
 			out.WriteByte(' ')
-			displayEdits(edits)
+			displayEdits(edits, false)
 			writeEdits(out, edits, false, color)
 			out.WriteByte('\n')
 			continue
 		}
-		displayEdits(group)
-		for _, d := range group {
+		for _, d := range display {
 			var ended bool
 			d.Text, ended = strings.CutSuffix(d.Text, "\n")
 			writeEdits(out, []diffmatchpatch.Diff{d}, true, color)

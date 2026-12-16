@@ -3,6 +3,7 @@ package assert
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -139,11 +140,13 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 	}
 	if byLine {
 		edits = lineEdits(a, b)
+	}
+	displayEdits(edits, byLine)
+	if byLine {
 		for i := range edits {
 			edits[i].Text = strings.TrimSuffix(edits[i].Text, "\n")
 		}
 	}
-	displayEdits(edits)
 	if byLine && !strings.ContainsAny(a, "\"\n") && !strings.ContainsAny(b, "\"\n") {
 		// Add literal notation after matching whole, single-line values.
 		// Leave quotes and paths in structured text alone.
@@ -191,10 +194,13 @@ func preferLines(edits []diffmatchpatch.Diff) bool {
 	return max(counts[diffmatchpatch.DiffDelete], counts[diffmatchpatch.DiffInsert])*4 > counts[diffmatchpatch.DiffEqual]
 }
 
-// Matching is complete. A byte such as 0xb1 can no longer share its last
-// digit with the literal "1". A line diff can group several deletions
-// before all insertions, so check for collisions across the whole group.
-func displayEdits(edits []diffmatchpatch.Diff) {
+// Escape only after matching. An escape such as \xb1 cannot share its
+// last digit with a literal "1" in the other operand.
+func displayEdits(edits []diffmatchpatch.Diff, byLine bool) {
+	if byLine {
+		displayLines(slices.Clone(edits), edits)
+		return
+	}
 	for len(edits) > 0 {
 		if edits[0].Type == diffmatchpatch.DiffEqual {
 			edits[0].Text = displayText(edits[0].Text, false)
@@ -210,6 +216,16 @@ func displayEdits(edits []diffmatchpatch.Diff) {
 	}
 }
 
+// A single edit can introduce new lines within a replacement block.
+// Indentation after the line break belongs to the inserted or removed text.
+func displayChange(s string) string {
+	head, rest, multiline := strings.Cut(s, "\n")
+	if !multiline || rest == "" {
+		return displayText(s, true)
+	}
+	return displayText(head, true) + "\n" + displayContent(rest)
+}
+
 // Only protect literal backslashes if distinct inputs would otherwise
 // render identically, for example a bad byte and the four characters \xff.
 func displayChanges(group []diffmatchpatch.Diff) {
@@ -223,7 +239,7 @@ func displayChanges(group []diffmatchpatch.Diff) {
 	}
 	if !check || len(group) == 1 {
 		for i, e := range group {
-			group[i].Text = displayText(e.Text, true)
+			group[i].Text = displayChange(e.Text)
 		}
 		return
 	}
@@ -233,14 +249,14 @@ func displayChanges(group []diffmatchpatch.Diff) {
 	}
 	seen := make(map[string]source)
 	for _, edit := range group {
-		text := displayText(edit.Text, true)
+		text := displayChange(edit.Text)
 		prev, ok := seen[text]
 		seen[text] = source{edit.Text, prev.ambiguous || (ok && prev.raw != edit.Text)}
 	}
 	for i, edit := range group {
-		text := displayText(edit.Text, true)
+		text := displayChange(edit.Text)
 		if seen[text].ambiguous {
-			text = displayText(strings.ReplaceAll(edit.Text, `\`, `\\`), true)
+			text = displayChange(strings.ReplaceAll(edit.Text, `\`, `\\`))
 		}
 		group[i].Text = text
 	}
