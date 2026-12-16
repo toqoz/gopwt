@@ -56,33 +56,58 @@ func typeName(v any) string {
 	return fmt.Sprintf("%T", v)
 }
 
+type diffMode uint8
+
+const (
+	valueDiff diffMode = iota
+	textBytesDiff
+	byteReplacement
+)
+
 // Choose the representation for both operands before calculating edits.
-func diffValues(want, got any) (a, b string, textBytes bool) {
+func diffValues(want, got any) (a, b string, mode diffMode) {
 	if a, ok := asBytes(want); ok {
 		if b, ok := asBytes(got); ok {
-			if len(a.data) == 0 || len(b.data) == 0 || a.binary() || b.binary() {
-				return a.format(true), b.format(true), false
+			if len(a.data) == 0 || len(b.data) == 0 {
+				return a.replacement(), b.replacement(), byteReplacement
 			}
-			return string(a.data), string(b.data), true
+			if a.binary() || b.binary() {
+				return a.format(true), b.format(true), valueDiff
+			}
+			return string(a.data), string(b.data), textBytesDiff
 		}
 	}
-	return formatValueForDiff(want), formatValueForDiff(got), false
+	return formatValueForDiff(want), formatValueForDiff(got), valueDiff
 }
 
 func diff(want any, wantExpr string, got any, gotExpr string, color bool) string {
-	a, b, textBytes := diffValues(want, got)
+	a, b, mode := diffValues(want, got)
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "--- [%s] %s\n+++ [%s] %s\n", typeName(want), wantExpr, typeName(got), gotExpr)
-	if a == b && typeName(want) != typeName(got) && (textBytes || sameStringText(want, got)) {
+	if a == b && typeName(want) != typeName(got) && (mode == textBytesDiff || sameStringText(want, got)) {
 		out.WriteString("Different types with the same text.\n")
 		return out.String()
 	}
-	if useHunks(a, b) {
+	if mode != byteReplacement && useHunks(a, b) {
 		out.WriteString(renderHunks(a, b, color))
 		return out.String()
 	}
 	fmt.Fprintf(&out, "@@ -1,%d +1,%d @@\n", strings.Count(a, "\n")+1, strings.Count(b, "\n")+1)
+
+	if mode == byteReplacement {
+		// An empty slice has no content to match. Its label must never
+		// match actual text, even a line containing exactly "[]byte{}".
+		for _, change := range []diffmatchpatch.Diff{
+			{Type: diffmatchpatch.DiffDelete, Text: a},
+			{Type: diffmatchpatch.DiffInsert, Text: b},
+		} {
+			for line := range strings.SplitSeq(change.Text, "\n") {
+				writeEdits(&out, []diffmatchpatch.Diff{{Type: change.Type, Text: line}}, true, color)
+			}
+		}
+		return out.String()
+	}
 
 	byLine := wholeValue(want) || wholeValue(got)
 	var edits []diffmatchpatch.Diff
@@ -100,7 +125,7 @@ func diff(want any, wantExpr string, got any, gotExpr string, color bool) string
 	if byLine && !strings.ContainsAny(a, "\"\n") && !strings.ContainsAny(b, "\"\n") {
 		// Add literal notation after matching whole, single-line values.
 		// Leave quotes and paths in structured text alone.
-		typed := textBytes && !strings.Contains(a, `\`) && !strings.Contains(b, `\`)
+		typed := mode == textBytesDiff && !strings.Contains(a, `\`) && !strings.Contains(b, `\`)
 		if typed || !utf8.ValidString(a) || !utf8.ValidString(b) {
 			for i, d := range edits {
 				text := `"` + d.Text + `"`
