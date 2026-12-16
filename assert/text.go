@@ -30,7 +30,7 @@ func displayText(s string, changed bool) string {
 		if r == '\n' || (r != utf8.RuneError && unicode.IsPrint(r)) {
 			continue
 		}
-		if !changed && (r == '\t' || unicode.Is(unicode.Zs, r)) {
+		if !changed && (r == '\t' || r == '\u200d' || unicode.Is(unicode.Zs, r)) {
 			continue
 		}
 		_, size := utf8.DecodeRuneInString(s[i:])
@@ -85,7 +85,7 @@ func asBytes(v any) (byteSlice, bool) {
 }
 
 // An occasional bad byte or control character is more useful in context.
-// Use hex when at least a quarter the input consists of such bytes.
+// Use hex when at least a quarter of the input consists of such bytes.
 func (b byteSlice) binary() bool {
 	bad := 0
 	for data := b.data; len(data) > 0; {
@@ -104,4 +104,17 @@ func (b byteSlice) format(binary bool) string {
 		return b.typ + strings.TrimPrefix(fmt.Sprintf("%#v", b.data), "[]byte")
 	}
 	return b.typ + "(" + strconv.Quote(string(b.data)) + ")"
+}
+
+// Format each side independently when one slice is empty. Keep physical
+// line breaks in text and let the line writer supply the final newline.
+func (b byteSlice) replacement() string {
+	if b.binary() || len(b.data) == 0 {
+		return b.format(true)
+	}
+	s := strings.TrimSuffix(string(b.data), "\n")
+	if !strings.ContainsAny(s, "\"\\\n") {
+		return b.format(false)
+	}
+	return displayText(s, true)
 }
